@@ -28,6 +28,8 @@ char     lastEpc[2 * R200::MAX_EPC_LEN + 1] = "";
 char     lastAscii[R200::MAX_EPC_LEN + 1] = "";  // EPC jako ASCII text
 uint32_t firstSeen = 0;    // časová značka prvního čtení štítku
 uint32_t lastSeen = 0;     // časová značka posledního čtení štítku
+int8_t   peakRssi = 0;     // nejsilnější RSSI během průchodu (dBm, blíž nule = silnější)
+uint32_t peakTime = 0;     // časová značka čtení s nejsilnějším RSSI
 int8_t   lastRssi = 0;
 uint32_t readCount = 0;    // počet čtení od posledního souhrnu
 uint32_t lastReport = 0;
@@ -55,7 +57,16 @@ void onTag(const R200::Tag &tag) {
     Serial.printf("[%s] Nový štítek: ID=\"%s\"  RSSI=%d dBm\n", t, lastAscii, tag.rssi);
     strcpy(lastEpc, epc);
     firstSeen = tag.timestampMs;
+    peakRssi = tag.rssi;
+    peakTime = tag.timestampMs;
     readCount = 0;
+  }
+
+  // nejsilnější čtení = okamžik, kdy byl štítek nejblíž anténě;
+  // při shodě RSSI zůstává první čtení s touto hodnotou
+  if (tag.rssi > peakRssi) {
+    peakRssi = tag.rssi;
+    peakTime = tag.timestampMs;
   }
   lastRssi = tag.rssi;
   lastSeen = tag.timestampMs;
@@ -148,18 +159,21 @@ void loop() {
     if (readCount) {
       char t[16];
       formatTime(lastSeen, t, sizeof(t));
-      Serial.printf("[%s]   ID=\"%s\"  %lu čtení/s  RSSI=%d dBm\n",
-                    t, lastAscii, (unsigned long)readCount, lastRssi);
+      Serial.printf("[%s]   ID=\"%s\"  %lu čtení/s  RSSI=%d dBm  (max %d dBm)\n",
+                    t, lastAscii, (unsigned long)readCount, lastRssi, peakRssi);
       readCount = 0;
     }
   }
 
   if (lastEpc[0] && millis() - lastSeen > TAG_LOST_MS) {
-    char t1[16], t2[16];
+    char t1[16], t2[16], tp[16];
     formatTime(firstSeen, t1, sizeof(t1));
     formatTime(lastSeen, t2, sizeof(t2));
+    formatTime(peakTime, tp, sizeof(tp));
     Serial.printf("Štítek \"%s\" odešel z dosahu (první čtení %s, poslední %s)\n",
                   lastAscii, t1, t2);
+    Serial.printf(">>> PRŮCHOD: ID=\"%s\"  čas=%s  RSSI max=%d dBm\n",
+                  lastAscii, tp, peakRssi);
     lastEpc[0] = '\0';
     lastAscii[0] = '\0';
   }
