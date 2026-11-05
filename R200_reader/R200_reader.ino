@@ -14,6 +14,9 @@
 #define R200_TX_PIN   21
 #define R200_BAUD     115200
 
+const uint8_t  READER_REGION     = R200::REGION_EUROPE;  // EU pásmo 865–868 MHz
+const uint16_t READER_POWER_CDBM = 2600;   // vysílací výkon v setinách dBm (2600 = 26 dBm)
+
 const uint16_t MULTI_POLL_COUNT  = 65535;  // počet inventur v jednom běhu (max)
 const uint32_t READER_IDLE_MS    = 2000;   // čtečka tak dlouho mlčí -> spustit multi poll znovu
 const uint32_t TAG_LOST_MS       = 1000;   // po jaké době bez čtení je štítek "pryč"
@@ -37,8 +40,7 @@ void onTag(const R200::Tag &tag) {
 
   if (strcmp(epc, lastEpc) != 0) {
     R200::epcToAscii(tag, lastAscii, sizeof(lastAscii));
-    Serial.printf("Nový štítek: ID=\"%s\"  EPC=%s  PC=0x%04X  RSSI=%d dBm\n",
-                  lastAscii, epc, tag.pc, tag.rssi);
+    Serial.printf("Nový štítek: ID=\"%s\"  RSSI=%d dBm\n", lastAscii, tag.rssi);
     strcpy(lastEpc, epc);
     readCount = 0;
   }
@@ -60,6 +62,36 @@ void restartMultiPoll() {
   reader.startMultiPoll(MULTI_POLL_COUNT);
   lastRestart = millis();
   Serial.println("Multi poll spuštěn");
+}
+
+// Nastaví region a vysílací výkon a zpětně je přečte pro kontrolu.
+// Volá se, když čtečka nečte (před spuštěním multi pollu).
+void configureReader() {
+  reader.setRegion(READER_REGION);
+  waitAndProcess(100);
+  reader.requestRegion();
+  waitAndProcess(100);
+  Serial.printf("Region: %s", R200::regionName(reader.region()));
+  if (reader.region() != READER_REGION) {
+    Serial.printf("  (CHYBA – požadováno %s, kód chyby 0x%02X)",
+                  R200::regionName(READER_REGION), reader.lastError());
+  }
+  Serial.println();
+
+  reader.setPower(READER_POWER_CDBM);
+  waitAndProcess(100);
+  reader.requestPower();
+  waitAndProcess(100);
+  if (reader.powerCentiDbm() < 0) {
+    Serial.print("Výkon: neznámý");
+  } else {
+    Serial.printf("Výkon: %.2f dBm", reader.powerCentiDbm() / 100.0);
+  }
+  if (reader.powerCentiDbm() != READER_POWER_CDBM) {
+    Serial.printf("  (CHYBA – požadováno %.2f dBm, kód chyby 0x%02X)",
+                  READER_POWER_CDBM / 100.0, reader.lastError());
+  }
+  Serial.println();
 }
 
 void setup() {
@@ -84,6 +116,7 @@ void setup() {
     Serial.println("Čtečka neodpovídá – zkontroluj zapojení RX/TX a baudrate");
   }
 
+  configureReader();
   restartMultiPoll();
 }
 
@@ -100,14 +133,14 @@ void loop() {
   if (lastEpc[0] && millis() - lastReport >= REPORT_INTERVAL_MS) {
     lastReport = millis();
     if (readCount) {
-      Serial.printf("  ID=\"%s\"  EPC=%s  %lu čtení/s  RSSI=%d dBm\n",
-                    lastAscii, lastEpc, (unsigned long)readCount, lastRssi);
+      Serial.printf("  ID=\"%s\"  %lu čtení/s  RSSI=%d dBm\n",
+                    lastAscii, (unsigned long)readCount, lastRssi);
       readCount = 0;
     }
   }
 
   if (lastEpc[0] && millis() - lastSeen > TAG_LOST_MS) {
-    Serial.printf("Štítek \"%s\" (%s) odešel z dosahu\n", lastAscii, lastEpc);
+    Serial.printf("Štítek \"%s\" odešel z dosahu\n", lastAscii);
     lastEpc[0] = '\0';
     lastAscii[0] = '\0';
   }

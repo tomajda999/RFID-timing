@@ -17,6 +17,8 @@ public:
 
   // Kódy příkazů
   static const uint8_t CMD_GET_INFO       = 0x03;
+  static const uint8_t CMD_SET_REGION     = 0x07;
+  static const uint8_t CMD_GET_REGION     = 0x08;
   static const uint8_t CMD_SINGLE_POLL    = 0x22;
   static const uint8_t CMD_MULTI_POLL     = 0x27;
   static const uint8_t CMD_STOP_POLL      = 0x28;
@@ -26,6 +28,13 @@ public:
 
   // Chybové kódy
   static const uint8_t ERR_INVENTORY_FAIL = 0x15;  // žádný štítek / chyba CRC
+
+  // Kódy regionů (pracovní oblast, příkaz 0x07/0x08)
+  static const uint8_t REGION_CHINA_900   = 0x01;
+  static const uint8_t REGION_US          = 0x02;
+  static const uint8_t REGION_EUROPE      = 0x03;
+  static const uint8_t REGION_CHINA_800   = 0x04;
+  static const uint8_t REGION_KOREA       = 0x06;
 
   static const uint8_t MAX_EPC_LEN        = 62;
   static const uint16_t MAX_DATA_LEN      = 255;
@@ -53,17 +62,21 @@ public:
   void singlePoll();
   void startMultiPoll(uint16_t count);
   void stopMultiPoll();
+  void setRegion(uint8_t region);   // REGION_EUROPE apod.
+  void requestRegion();
   void requestPower();
   void setPower(uint16_t centiDbm);  // např. 2000 = 20 dBm
 
   // Poslední přijaté informace
   const char *hardwareVersion() const { return _hwVersion; }
   int16_t powerCentiDbm() const { return _power; }
+  int16_t region() const { return _region; }  // -1 = zatím neznámý
   uint8_t lastError() const { return _lastError; }
   uint32_t lastFrameMillis() const { return _lastFrameMs; }  // čas posledního platného rámce
 
   static void epcToString(const Tag &tag, char *out, size_t outLen);
   static void epcToAscii(const Tag &tag, char *out, size_t outLen);
+  static const char *regionName(int16_t region);
 
 private:
   enum ParseState {
@@ -95,6 +108,7 @@ private:
 
   char    _hwVersion[32] = "";
   int16_t _power = -1;
+  int16_t _region = -1;
   uint8_t _lastError = 0;
   uint32_t _lastFrameMs = 0;
 };
