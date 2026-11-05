@@ -217,3 +217,21 @@ void R200::epcToString(const Tag &tag, char *out, size_t outLen) {
   }
   out[pos] = '\0';
 }
+
+// Pomocná funkce: převede bajty EPC na ASCII text (např. bajty
+// 42 49 42 30 30 31 -> "BIB001"). Hodí se, když je do štítku zapsané
+// startovní číslo nebo jméno jako text. Nulové bajty na konci (výplň do
+// délky EPC) se vynechají, ostatní netisknutelné bajty se nahradí '.'.
+void R200::epcToAscii(const Tag &tag, char *out, size_t outLen) {
+  if (outLen == 0) return;
+
+  uint8_t len = tag.epcLen;
+  while (len > 0 && tag.epc[len - 1] == 0x00) len--;  // oříznout výplň
+
+  size_t pos = 0;
+  for (uint8_t i = 0; i < len && pos + 1 < outLen; i++) {
+    uint8_t ch = tag.epc[i];
+    out[pos++] = (ch >= 0x20 && ch <= 0x7E) ? (char)ch : '.';
+  }
+  out[pos] = '\0';
+}

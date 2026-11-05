@@ -63,6 +63,7 @@ public:
   uint32_t lastFrameMillis() const { return _lastFrameMs; }  // čas posledního platného rámce
 
   static void epcToString(const Tag &tag, char *out, size_t outLen);
+  static void epcToAscii(const Tag &tag, char *out, size_t outLen);
 
 private:
   enum ParseState {
