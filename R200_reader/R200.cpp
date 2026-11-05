@@ -53,6 +53,21 @@ void R200::stopMultiPoll() {
   sendCommand(CMD_STOP_POLL, nullptr, 0);
 }
 
+// Pošle příkaz 0x07 – nastaví pracovní oblast (region), tj. frekvenční
+// pásmo, ve kterém čtečka vysílá. V EU je povolené pásmo 865–868 MHz,
+// proto REGION_EUROPE (0x03). Čtečka odpoví rámcem s parametrem 0x00 = OK.
+// Pro Evropu: AA 00 07 00 01 03 0B DD
+void R200::setRegion(uint8_t region) {
+  sendCommand(CMD_SET_REGION, &region, 1);
+}
+
+// Pošle příkaz 0x08 – zeptá se na aktuální region.
+// Odpověď zpracuje handleFrame() a uloží do _region.
+// Rámec: AA 00 08 00 00 08 DD
+void R200::requestRegion() {
+  sendCommand(CMD_GET_REGION, nullptr, 0);
+}
+
 // Pošle příkaz 0xB7 – zeptá se na aktuální vysílací výkon.
 // Odpověď zpracuje handleFrame() a uloží do _power (v setinách dBm).
 void R200::requestPower() {
@@ -179,6 +194,10 @@ void R200::handleFrame() {
       }
       break;
 
+    case CMD_GET_REGION:
+      if (_pl >= 1) _region = _data[0];
+      break;
+
     case CMD_GET_POWER:
       if (_pl >= 2) _power = ((int16_t)_data[0] << 8) | _data[1];
       break;
@@ -194,11 +213,14 @@ void R200::handleFrame() {
 //   RSSI(1 B) | PC(2 B) | EPC(n B) | CRC(2 B)
 // RSSI je bajt se znaménkem přímo v dBm (0xC9 = -55 dBm, čím blíž nule,
 // tím silnější signál). Délka EPC se dopočítá z celkové délky dat.
+// Časová značka je okamžik, kdy ESP32 přijalo celý rámec (millis() z
+// handleFrame()), tedy ms od startu ESP32.
 // Výsledek předá uživatelskému callbacku nastavenému přes onTag().
 void R200::handleTagNotification() {
   if (_pl < 5) return;
 
   Tag tag;
+  tag.timestampMs = _lastFrameMs;
   tag.rssi = (int8_t)_data[0];
   tag.pc = ((uint16_t)_data[1] << 8) | _data[2];
   tag.epcLen = min<uint16_t>(_pl - 5, MAX_EPC_LEN);
@@ -234,4 +256,17 @@ void R200::epcToAscii(const Tag &tag, char *out, size_t outLen) {
     out[pos++] = (ch >= 0x20 && ch <= 0x7E) ? (char)ch : '.';
   }
   out[pos] = '\0';
+}
+
+// Pomocná funkce: vrátí název regionu podle kódu (pro výpis).
+const char *R200::regionName(int16_t region) {
+  switch (region) {
+    case REGION_CHINA_900: return "China 900 MHz";
+    case REGION_US:        return "US";
+    case REGION_EUROPE:    return "Europe";
+    case REGION_CHINA_800: return "China 800 MHz";
+    case REGION_KOREA:     return "Korea";
+    case -1:               return "neznámý";
+    default:               return "jiný";
+  }
 }
