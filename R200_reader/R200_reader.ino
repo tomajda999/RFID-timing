@@ -22,6 +22,7 @@ const uint32_t REPORT_INTERVAL_MS = 1000;  // jak často vypsat souhrn čtení
 R200 reader(Serial1);
 
 char     lastEpc[2 * R200::MAX_EPC_LEN + 1] = "";
+char     lastAscii[R200::MAX_EPC_LEN + 1] = "";  // EPC jako ASCII text
 uint32_t lastSeen = 0;
 int8_t   lastRssi = 0;
 uint32_t readCount = 0;    // počet čtení od posledního souhrnu
@@ -35,7 +36,9 @@ void onTag(const R200::Tag &tag) {
   R200::epcToString(tag, epc, sizeof(epc));
 
   if (strcmp(epc, lastEpc) != 0) {
-    Serial.printf("Nový štítek: EPC=%s  PC=0x%04X  RSSI=%d dBm\n", epc, tag.pc, tag.rssi);
+    R200::epcToAscii(tag, lastAscii, sizeof(lastAscii));
+    Serial.printf("Nový štítek: ID=\"%s\"  EPC=%s  PC=0x%04X  RSSI=%d dBm\n",
+                  lastAscii, epc, tag.pc, tag.rssi);
     strcpy(lastEpc, epc);
     readCount = 0;
   }
@@ -97,13 +100,15 @@ void loop() {
   if (lastEpc[0] && millis() - lastReport >= REPORT_INTERVAL_MS) {
     lastReport = millis();
     if (readCount) {
-      Serial.printf("  EPC=%s  %lu čtení/s  RSSI=%d dBm\n", lastEpc, (unsigned long)readCount, lastRssi);
+      Serial.printf("  ID=\"%s\"  EPC=%s  %lu čtení/s  RSSI=%d dBm\n",
+                    lastAscii, lastEpc, (unsigned long)readCount, lastRssi);
       readCount = 0;
     }
   }
 
   if (lastEpc[0] && millis() - lastSeen > TAG_LOST_MS) {
-    Serial.printf("Štítek %s odešel z dosahu\n", lastEpc);
+    Serial.printf("Štítek \"%s\" (%s) odešel z dosahu\n", lastAscii, lastEpc);
     lastEpc[0] = '\0';
+    lastAscii[0] = '\0';
   }
 }
