@@ -233,9 +233,15 @@ void R200::handleTagNotification() {
 // Pomocná funkce: převede bajty EPC na čitelný hex řetězec
 // (např. "30751FEB705C5904E3D50D70") do bufferu out o velikosti outLen.
 void R200::epcToString(const Tag &tag, char *out, size_t outLen) {
+  bytesToHex(tag.epc, tag.epcLen, out, outLen);
+}
+
+// Totéž pro libovolné pole bajtů (používá se i pro uložené průchody).
+void R200::bytesToHex(const uint8_t *data, uint8_t len, char *out, size_t outLen) {
+  if (outLen == 0) return;
   size_t pos = 0;
-  for (uint8_t i = 0; i < tag.epcLen && pos + 2 < outLen; i++) {
-    pos += snprintf(out + pos, outLen - pos, "%02X", tag.epc[i]);
+  for (uint8_t i = 0; i < len && pos + 2 < outLen; i++) {
+    pos += snprintf(out + pos, outLen - pos, "%02X", data[i]);
   }
   out[pos] = '\0';
 }
@@ -245,14 +251,18 @@ void R200::epcToString(const Tag &tag, char *out, size_t outLen) {
 // startovní číslo nebo jméno jako text. Nulové bajty na konci (výplň do
 // délky EPC) se vynechají, ostatní netisknutelné bajty se nahradí '.'.
 void R200::epcToAscii(const Tag &tag, char *out, size_t outLen) {
+  bytesToAscii(tag.epc, tag.epcLen, out, outLen);
+}
+
+// Totéž pro libovolné pole bajtů (používá se i pro uložené průchody).
+void R200::bytesToAscii(const uint8_t *data, uint8_t len, char *out, size_t outLen) {
   if (outLen == 0) return;
 
-  uint8_t len = tag.epcLen;
-  while (len > 0 && tag.epc[len - 1] == 0x00) len--;  // oříznout výplň
+  while (len > 0 && data[len - 1] == 0x00) len--;  // oříznout výplň
 
   size_t pos = 0;
   for (uint8_t i = 0; i < len && pos + 1 < outLen; i++) {
-    uint8_t ch = tag.epc[i];
+    uint8_t ch = data[i];
     out[pos++] = (ch >= 0x20 && ch <= 0x7E) ? (char)ch : '.';
   }
   out[pos] = '\0';

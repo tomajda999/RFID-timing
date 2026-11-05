@@ -77,6 +77,8 @@ public:
 
   static void epcToString(const Tag &tag, char *out, size_t outLen);
   static void epcToAscii(const Tag &tag, char *out, size_t outLen);
+  static void bytesToHex(const uint8_t *data, uint8_t len, char *out, size_t outLen);
+  static void bytesToAscii(const uint8_t *data, uint8_t len, char *out, size_t outLen);
   static const char *regionName(int16_t region);
 
 private:

@@ -1,0 +1,48 @@
+#pragma once
+
+#include <Arduino.h>
+
+// Jeden dokončený průchod závodníka bránou – základní záznam, který se
+// ukládá na SD kartu i posílá na server. Má pevnou velikost a neobsahuje
+// žádné ukazatele, takže se dá bez problémů kopírovat do fronty.
+//
+// Jednoznačný klíč záznamu je trojice (brána, relace, seq):
+//   - brána   – ID brány (např. "START", "FINISH")
+//   - relace  – náhodné číslo vygenerované při každém startu ESP32
+//               (seq se po resetu číslují znovu od 1, relace je odliší)
+//   - seq     – pořadové číslo průchodu v rámci relace
+// Server podle tohoto klíče pozná duplicitu, když se stejný záznam
+// pošle znovu (např. po výpadku Wi-Fi), a může ho bezpečně ignorovat.
+
+static const uint8_t PASSAGE_EPC_MAX = 32;  // běžné štítky mají EPC 12 B
+
+struct Passage {
+  uint32_t seq;                   // pořadové číslo (přiděluje PassageLog)
+  uint8_t  epc[PASSAGE_EPC_MAX];  // EPC štítku (bajty)
+  uint8_t  epcLen;
+  uint32_t timeMs;                // čas průchodu = čtení s nejsilnějším RSSI
+  uint32_t firstMs;               // první čtení štítku
+  uint32_t lastMs;                // poslední čtení štítku
+  int8_t   peakRssi;              // nejsilnější RSSI (dBm)
+  uint16_t readCount;             // počet čtení během průchodu
+};
+
+// Hlavička CSV souboru – pořadí sloupců odpovídá passageToCsv()
+extern const char PASSAGE_CSV_HEADER[];
+
+// Převede průchod na jeden řádek CSV (bez znaku konce řádku).
+// Vrací délku textu, nebo 0, když se nevejde do bufferu.
+size_t passageToCsv(const Passage &p, const char *gateId, uint32_t sessionId,
+                    char *out, size_t outLen);
+
+// Převede průchod na JSON objekt pro odeslání na webový server.
+// Vrací délku textu, nebo 0, když se nevejde do bufferu.
+size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
+                     char *out, size_t outLen);
+
+// ID závodníka jako text (ASCII z EPC). Znaky, které by rozbily CSV nebo
+// JSON (čárka, uvozovky, zpětné lomítko), nahradí '_'.
+void passageIdText(const Passage &p, char *out, size_t outLen);
+
+// Převede ms od startu ESP32 na text "hh:mm:ss.mmm"
+void formatTimeMs(uint32_t ms, char *out, size_t outLen);

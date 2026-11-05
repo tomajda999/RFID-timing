@@ -1,4 +1,4 @@
-// Kontinuální čtení jednoho UHF štítku čtečkou R200 na ESP32-C3
+// Časomíra – čtení UHF štítků závodníků čtečkou R200 na ESP32-C3
 // pomocí opakované inventury (multi poll, příkaz 0x27)
 //
 // Zapojení:  R200 TX -> GPIO20 (RX ESP32)
@@ -9,6 +9,9 @@
 // (GPIO20/21 jsou na C3 výchozí piny UART0, Serial proto musí jít přes USB)
 
 #include "R200.h"
+#include "Passage.h"
+#include "PassageTracker.h"
+#include "PassageLog.h"
 
 #define R200_RX_PIN   20
 #define R200_TX_PIN   21
@@ -19,58 +22,74 @@ const uint16_t READER_POWER_CDBM = 2600;   // vysílací výkon v setinách dBm 
 
 const uint16_t MULTI_POLL_COUNT  = 65535;  // počet inventur v jednom běhu (max)
 const uint32_t READER_IDLE_MS    = 2000;   // čtečka tak dlouho mlčí -> spustit multi poll znovu
-const uint32_t TAG_LOST_MS       = 1000;   // po jaké době bez čtení je štítek "pryč"
-const uint32_t REPORT_INTERVAL_MS = 1000;  // jak často vypsat souhrn čtení
+const uint32_t TAG_LOST_MS       = 1000;   // po jaké době bez čtení je průchod dokončen
+const uint32_t LOCKOUT_MS        = 30000;  // jak dlouho po průchodu se štítek ignoruje
 
-R200 reader(Serial1);
+const char GATE_ID[] = "FINISH";           // ID brány v ukládaných datech ("START" / "FINISH")
 
-char     lastEpc[2 * R200::MAX_EPC_LEN + 1] = "";
-char     lastAscii[R200::MAX_EPC_LEN + 1] = "";  // EPC jako ASCII text
-uint32_t firstSeen = 0;    // časová značka prvního čtení štítku
-uint32_t lastSeen = 0;     // časová značka posledního čtení štítku
-int8_t   peakRssi = 0;     // nejsilnější RSSI během průchodu (dBm, blíž nule = silnější)
-uint32_t peakTime = 0;     // časová značka čtení s nejsilnějším RSSI
-int8_t   lastRssi = 0;
-uint32_t readCount = 0;    // počet čtení od posledního souhrnu
-uint32_t lastReport = 0;
+R200           reader(Serial1);
+PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
+PassageLog     passageLog;
+
+uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
 
-// Převede ms od startu ESP32 na text "hh:mm:ss.mmm"
-void formatTime(uint32_t ms, char *out, size_t outLen) {
-  snprintf(out, outLen, "%02lu:%02lu:%02lu.%03lu",
-           (unsigned long)(ms / 3600000UL),
-           (unsigned long)(ms / 60000UL % 60),
-           (unsigned long)(ms / 1000UL % 60),
-           (unsigned long)(ms % 1000));
+// Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
+// Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
+void onTag(const R200::Tag &tag) {
+  PassageTracker::ReadResult r = tracker.onRead(tag);
+
+  if (r == PassageTracker::READ_NEW) {
+    char t[16], id[R200::MAX_EPC_LEN + 1];
+    formatTimeMs(tag.timestampMs, t, sizeof(t));
+    R200::epcToAscii(tag, id, sizeof(id));
+    Serial.printf("[%s] Štítek v poli: ID=\"%s\"  RSSI=%d dBm\n", t, id, tag.rssi);
+  } else if (r == PassageTracker::READ_TABLE_FULL) {
+    Serial.println("VAROVÁNÍ: tabulka štítků je plná, čtení ztraceno");
+  }
 }
 
-// Volá knihovna pro každé přečtení štítku. Multi poll čte desítky krát
-// za sekundu, proto se nevypisuje každé čtení, jen nový štítek a souhrn.
-void onTag(const R200::Tag &tag) {
-  char epc[sizeof(lastEpc)];
-  R200::epcToString(tag, epc, sizeof(epc));
+// Volá tracker, když je průchod dokončen – uloží ho do fronty
+void onPassage(const Passage &p) {
+  uint32_t seq = passageLog.push(p);
 
-  if (strcmp(epc, lastEpc) != 0) {
-    char t[16];
-    formatTime(tag.timestampMs, t, sizeof(t));
-    R200::epcToAscii(tag, lastAscii, sizeof(lastAscii));
-    Serial.printf("[%s] Nový štítek: ID=\"%s\"  RSSI=%d dBm\n", t, lastAscii, tag.rssi);
-    strcpy(lastEpc, epc);
-    firstSeen = tag.timestampMs;
-    peakRssi = tag.rssi;
-    peakTime = tag.timestampMs;
-    readCount = 0;
-  }
+  char id[PASSAGE_EPC_MAX + 1], t[16];
+  passageIdText(p, id, sizeof(id));
+  formatTimeMs(p.timeMs, t, sizeof(t));
+  Serial.printf(">>> PRŮCHOD #%lu: ID=\"%s\"  čas=%s  RSSI max=%d dBm  (%u čtení)\n",
+                (unsigned long)seq, id, t, p.peakRssi, p.readCount);
+}
 
-  // nejsilnější čtení = okamžik, kdy byl štítek nejblíž anténě;
-  // při shodě RSSI zůstává první čtení s touto hodnotou
-  if (tag.rssi > peakRssi) {
-    peakRssi = tag.rssi;
-    peakTime = tag.timestampMs;
+// Zpracuje frontu pro SD kartu.
+// ZATÍM jen vypisuje CSV řádek – sem později přijde zápis do souboru:
+//   File f = SD.open("/passages.csv", FILE_APPEND);
+//   ok = f && f.println(line); f.close();
+void processSdQueue() {
+  Passage p;
+  char line[200];
+  while (passageLog.peek(PassageLog::SD_CARD, p)) {
+    if (passageToCsv(p, GATE_ID, sessionId, line, sizeof(line))) {
+      Serial.printf("  SD  <- %s\n", line);
+    }
+    bool ok = true;  // výsledek zápisu na SD
+    if (!ok) break;  // nepovedlo se – zkusí se znovu v dalším průchodu loop()
+    passageLog.ack(PassageLog::SD_CARD, p.seq);
   }
-  lastRssi = tag.rssi;
-  lastSeen = tag.timestampMs;
-  readCount++;
+}
+
+// Zpracuje frontu pro webový server.
+// ZATÍM jen vypisuje JSON – sem později přijde HTTP POST (HTTPClient),
+// ok = odpověď serveru 200/201. Při výpadku Wi-Fi záznamy počkají ve frontě.
+void processServerQueue() {
+  Passage p;
+  char json[256];
+  if (passageLog.peek(PassageLog::SERVER, p)) {  // max. 1 záznam na průchod loop()
+    if (passageToJson(p, GATE_ID, sessionId, json, sizeof(json))) {
+      Serial.printf("  WEB <- %s\n", json);
+    }
+    bool ok = true;  // výsledek odeslání na server
+    if (ok) passageLog.ack(PassageLog::SERVER, p.seq);
+  }
 }
 
 // Čeká zadaný čas a mezitím zpracovává data od čtečky
@@ -123,8 +142,13 @@ void setup() {
   delay(1000);
   Serial.println("R200 + ESP32-C3 (multi poll)");
 
+  sessionId = esp_random();
+  Serial.printf("Brána: %s  relace: %08lX\n", GATE_ID, (unsigned long)sessionId);
+  Serial.printf("CSV: %s\n", PASSAGE_CSV_HEADER);
+
   reader.begin(R200_BAUD, R200_RX_PIN, R200_TX_PIN);
   reader.onTag(onTag);
+  tracker.onPassage(onPassage);
 
   // čtečka mohla zůstat v inventuře z doby před resetem ESP32
   reader.stopMultiPoll();
@@ -154,27 +178,7 @@ void loop() {
     restartMultiPoll();
   }
 
-  if (lastEpc[0] && millis() - lastReport >= REPORT_INTERVAL_MS) {
-    lastReport = millis();
-    if (readCount) {
-      char t[16];
-      formatTime(lastSeen, t, sizeof(t));
-      Serial.printf("[%s]   ID=\"%s\"  %lu čtení/s  RSSI=%d dBm  (max %d dBm)\n",
-                    t, lastAscii, (unsigned long)readCount, lastRssi, peakRssi);
-      readCount = 0;
-    }
-  }
-
-  if (lastEpc[0] && millis() - lastSeen > TAG_LOST_MS) {
-    char t1[16], t2[16], tp[16];
-    formatTime(firstSeen, t1, sizeof(t1));
-    formatTime(lastSeen, t2, sizeof(t2));
-    formatTime(peakTime, tp, sizeof(tp));
-    Serial.printf("Štítek \"%s\" odešel z dosahu (první čtení %s, poslední %s)\n",
-                  lastAscii, t1, t2);
-    Serial.printf(">>> PRŮCHOD: ID=\"%s\"  čas=%s  RSSI max=%d dBm\n",
-                  lastAscii, tp, peakRssi);
-    lastEpc[0] = '\0';
-    lastAscii[0] = '\0';
-  }
+  tracker.update(millis());
+  processSdQueue();
+  processServerQueue();
 }
