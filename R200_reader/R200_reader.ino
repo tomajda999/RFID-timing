@@ -26,11 +26,21 @@ R200 reader(Serial1);
 
 char     lastEpc[2 * R200::MAX_EPC_LEN + 1] = "";
 char     lastAscii[R200::MAX_EPC_LEN + 1] = "";  // EPC jako ASCII text
-uint32_t lastSeen = 0;
+uint32_t firstSeen = 0;    // časová značka prvního čtení štítku
+uint32_t lastSeen = 0;     // časová značka posledního čtení štítku
 int8_t   lastRssi = 0;
 uint32_t readCount = 0;    // počet čtení od posledního souhrnu
 uint32_t lastReport = 0;
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
+
+// Převede ms od startu ESP32 na text "hh:mm:ss.mmm"
+void formatTime(uint32_t ms, char *out, size_t outLen) {
+  snprintf(out, outLen, "%02lu:%02lu:%02lu.%03lu",
+           (unsigned long)(ms / 3600000UL),
+           (unsigned long)(ms / 60000UL % 60),
+           (unsigned long)(ms / 1000UL % 60),
+           (unsigned long)(ms % 1000));
+}
 
 // Volá knihovna pro každé přečtení štítku. Multi poll čte desítky krát
 // za sekundu, proto se nevypisuje každé čtení, jen nový štítek a souhrn.
@@ -39,13 +49,16 @@ void onTag(const R200::Tag &tag) {
   R200::epcToString(tag, epc, sizeof(epc));
 
   if (strcmp(epc, lastEpc) != 0) {
+    char t[16];
+    formatTime(tag.timestampMs, t, sizeof(t));
     R200::epcToAscii(tag, lastAscii, sizeof(lastAscii));
-    Serial.printf("Nový štítek: ID=\"%s\"  RSSI=%d dBm\n", lastAscii, tag.rssi);
+    Serial.printf("[%s] Nový štítek: ID=\"%s\"  RSSI=%d dBm\n", t, lastAscii, tag.rssi);
     strcpy(lastEpc, epc);
+    firstSeen = tag.timestampMs;
     readCount = 0;
   }
   lastRssi = tag.rssi;
-  lastSeen = millis();
+  lastSeen = tag.timestampMs;
   readCount++;
 }
 
@@ -133,14 +146,20 @@ void loop() {
   if (lastEpc[0] && millis() - lastReport >= REPORT_INTERVAL_MS) {
     lastReport = millis();
     if (readCount) {
-      Serial.printf("  ID=\"%s\"  %lu čtení/s  RSSI=%d dBm\n",
-                    lastAscii, (unsigned long)readCount, lastRssi);
+      char t[16];
+      formatTime(lastSeen, t, sizeof(t));
+      Serial.printf("[%s]   ID=\"%s\"  %lu čtení/s  RSSI=%d dBm\n",
+                    t, lastAscii, (unsigned long)readCount, lastRssi);
       readCount = 0;
     }
   }
 
   if (lastEpc[0] && millis() - lastSeen > TAG_LOST_MS) {
-    Serial.printf("Štítek \"%s\" odešel z dosahu\n", lastAscii);
+    char t1[16], t2[16];
+    formatTime(firstSeen, t1, sizeof(t1));
+    formatTime(lastSeen, t2, sizeof(t2));
+    Serial.printf("Štítek \"%s\" odešel z dosahu (první čtení %s, poslední %s)\n",
+                  lastAscii, t1, t2);
     lastEpc[0] = '\0';
     lastAscii[0] = '\0';
   }

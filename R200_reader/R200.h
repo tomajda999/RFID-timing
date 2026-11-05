@@ -43,7 +43,8 @@ public:
     uint8_t  epc[MAX_EPC_LEN];
     uint8_t  epcLen;
     uint16_t pc;
-    int8_t   rssi;  // dBm
+    int8_t   rssi;         // dBm
+    uint32_t timestampMs;  // čas přečtení – millis() ESP32 při příjmu rámce
   };
 
   typedef void (*TagCallback)(const Tag &tag);

@@ -213,11 +213,14 @@ void R200::handleFrame() {
 //   RSSI(1 B) | PC(2 B) | EPC(n B) | CRC(2 B)
 // RSSI je bajt se znaménkem přímo v dBm (0xC9 = -55 dBm, čím blíž nule,
 // tím silnější signál). Délka EPC se dopočítá z celkové délky dat.
+// Časová značka je okamžik, kdy ESP32 přijalo celý rámec (millis() z
+// handleFrame()), tedy ms od startu ESP32.
 // Výsledek předá uživatelskému callbacku nastavenému přes onTag().
 void R200::handleTagNotification() {
   if (_pl < 5) return;
 
   Tag tag;
+  tag.timestampMs = _lastFrameMs;
   tag.rssi = (int8_t)_data[0];
   tag.pc = ((uint16_t)_data[1] << 8) | _data[2];
   tag.epcLen = min<uint16_t>(_pl - 5, MAX_EPC_LEN);
