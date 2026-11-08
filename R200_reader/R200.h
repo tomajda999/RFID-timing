@@ -39,6 +39,7 @@ public:
   static const uint8_t MAX_EPC_LEN        = 62;
   static const uint8_t ID_LEN             = 6;   // ID závodníka = posledních 6 bajtů EPC
   static const uint16_t MAX_DATA_LEN      = 255;
+  static const uint16_t RX_BUFFER_SIZE    = 4096;  // přijímací buffer UARTu (B)
 
   struct Tag {
     uint8_t  epc[MAX_EPC_LEN];

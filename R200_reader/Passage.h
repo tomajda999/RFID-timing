@@ -3,7 +3,7 @@
 #include <Arduino.h>
 
 // Jeden dokončený průchod závodníka bránou – základní záznam, který se
-// ukládá na SD kartu i posílá na server. Má pevnou velikost a neobsahuje
+// ukládá do flash paměti i posílá na server. Má pevnou velikost a neobsahuje
 // žádné ukazatele, takže se dá bez problémů kopírovat do fronty.
 //
 // Jednoznačný klíč záznamu je trojice (brána, relace, seq):
