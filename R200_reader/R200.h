@@ -37,6 +37,7 @@ public:
   static const uint8_t REGION_KOREA       = 0x06;
 
   static const uint8_t MAX_EPC_LEN        = 62;
+  static const uint8_t ID_LEN             = 6;   // ID závodníka = posledních 6 bajtů EPC
   static const uint16_t MAX_DATA_LEN      = 255;
 
   struct Tag {
@@ -79,6 +80,7 @@ public:
   static void epcToAscii(const Tag &tag, char *out, size_t outLen);
   static void bytesToHex(const uint8_t *data, uint8_t len, char *out, size_t outLen);
   static void bytesToAscii(const uint8_t *data, uint8_t len, char *out, size_t outLen);
+  static void epcIdToAscii(const uint8_t *epc, uint8_t len, char *out, size_t outLen);
   static const char *regionName(int16_t region);
 
 private:

@@ -246,15 +246,22 @@ void R200::bytesToHex(const uint8_t *data, uint8_t len, char *out, size_t outLen
   out[pos] = '\0';
 }
 
-// Pomocná funkce: převede bajty EPC na ASCII text (např. bajty
-// 42 49 42 30 30 31 -> "BIB001"). Hodí se, když je do štítku zapsané
-// startovní číslo nebo jméno jako text. Nulové bajty na konci (výplň do
-// délky EPC) se vynechají, ostatní netisknutelné bajty se nahradí '.'.
+// Pomocná funkce: vrátí ID závodníka jako ASCII text. ID tvoří posledních
+// ID_LEN (6) bajtů EPC, úvodní bajty se ignorují, např.
+// 00 00 00 00 00 00 55 4E 49 30 30 34 -> "UNI004".
 void R200::epcToAscii(const Tag &tag, char *out, size_t outLen) {
-  bytesToAscii(tag.epc, tag.epcLen, out, outLen);
+  epcIdToAscii(tag.epc, tag.epcLen, out, outLen);
 }
 
-// Totéž pro libovolné pole bajtů (používá se i pro uložené průchody).
+// Totéž pro pole bajtů EPC (používá se i pro uložené průchody).
+// Když je EPC kratší než ID_LEN, vezme se celé.
+void R200::epcIdToAscii(const uint8_t *epc, uint8_t len, char *out, size_t outLen) {
+  uint8_t n = (len > ID_LEN) ? ID_LEN : len;
+  bytesToAscii(epc + (len - n), n, out, outLen);
+}
+
+// Převede libovolné pole bajtů na ASCII text. Nulové bajty na konci
+// (výplň) se vynechají, ostatní netisknutelné bajty se nahradí '.'.
 void R200::bytesToAscii(const uint8_t *data, uint8_t len, char *out, size_t outLen) {
   if (outLen == 0) return;
 

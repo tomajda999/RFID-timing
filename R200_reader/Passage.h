@@ -40,7 +40,7 @@ size_t passageToCsv(const Passage &p, const char *gateId, uint32_t sessionId,
 size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
                      char *out, size_t outLen);
 
-// ID závodníka jako text (ASCII z EPC). Znaky, které by rozbily CSV nebo
+// ID závodníka jako text (ASCII z posledních 6 bajtů EPC). Znaky, které by rozbily CSV nebo
 // JSON (čárka, uvozovky, zpětné lomítko), nahradí '_'.
 void passageIdText(const Passage &p, char *out, size_t outLen);
 
