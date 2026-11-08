@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Časomíra</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280;
+    --line: #e3e6eb; --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --panel: #171b21; --text: #e6e9ee; --muted: #8b93a1;
+      --line: #2a303a; --accent: #4c8dff; --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+           padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  nav { display: flex; gap: 4px; }
+  nav button { border: 0; background: none; color: var(--muted); font: inherit;
+               padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  nav button.active { background: var(--bg); color: var(--text); font-weight: 600; }
+  #gates { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+  .gate { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); }
+  .gate::before { content: "●"; margin-right: 6px; }
+  .gate.ok::before { color: var(--ok); } .gate.old::before { color: var(--warn); }
+  main { padding: 16px; max-width: 1100px; margin: 0 auto; }
+  section { display: none; } section.active { display: block; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .muted { color: var(--muted); }
+  tr.new { animation: flash 2s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 20%, transparent); } to { background: transparent; } }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  input, select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px;
+                  background: var(--panel); color: var(--text); }
+  form button, .link { font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+                       border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+  .link { background: none; color: var(--bad); border-color: transparent; padding: 2px 6px; }
+  .toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Časomíra</h1>
+  <nav>
+    <button data-tab="passages" class="active">Průchody</button>
+    <button data-tab="results">Výsledky</button>
+    <button data-tab="runners">Závodníci</button>
+  </nav>
+  <div id="gates"></div>
+</header>
+
+<main>
+  <section id="passages" class="active">
+    <div class="toolbar">
+      <label>Brána <select id="gateFilter"><option value="">všechny</option></select></label>
+      <span class="muted" id="passCount"></span>
+    </div>
+    <div class="card"><table>
+      <thead><tr><th>#</th><th>Čas</th><th>Brána</th><th>ID</th><th>Jméno</th>
+        <th class="num">RSSI</th><th class="num">Čtení</th><th>Relace / seq</th></tr></thead>
+      <tbody id="passBody"></tbody>
+    </table><div class="empty" id="passEmpty">Zatím žádné průchody</div></div>
+  </section>
+
+  <section id="results">
+    <div class="card"><table>
+      <thead><tr><th class="num">Pořadí</th><th>ID</th><th>Jméno</th><th>Kategorie</th>
+        <th>Start</th><th>Cíl</th><th class="num">Čas</th><th>Stav</th></tr></thead>
+      <tbody id="resBody"></tbody>
+    </table><div class="empty" id="resEmpty">Zatím žádné výsledky</div></div>
+  </section>
+
+  <section id="runners">
+    <form id="runnerForm">
+      <input id="rId" placeholder="ID čipu (např. UNI004)" maxlength="32" required>
+      <input id="rName" placeholder="Jméno" maxlength="100">
+      <input id="rCat" placeholder="Kategorie" maxlength="50">
+      <button>Uložit</button>
+    </form>
+    <div class="card"><table>
+      <thead><tr><th>ID</th><th>Jméno</th><th>Kategorie</th><th></th></tr></thead>
+      <tbody id="runBody"></tbody>
+    </table><div class="empty" id="runEmpty">Žádní registrovaní závodníci</div></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function clock(ms) {
+  if (ms == null) return '<span class="muted">–</span>';
+  const d = new Date(ms);
+  return d.toLocaleTimeString("cs-CZ", {hour12: false}) + "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+function duration(ms) {
+  if (ms == null) return "";
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60,
+        s = Math.floor(ms / 1000) % 60, f = Math.floor(ms % 1000 / 10);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0") + "." + String(f).padStart(2, "0");
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(r.status + " " + await r.text());
+  return r.json();
+}
+
+// ---------- záložky
+let tab = "passages";
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === tab));
+  refresh();
+});
+
+// ---------- průchody (stahují se jen nové: after_id)
+let lastId = 0, passages = [];
+async function loadPassages() {
+  const rows = await api("/api/passages?after_id=" + lastId);
+  if (!rows.length) return;
+  const first = lastId === 0;
+  lastId = rows[rows.length - 1].id;
+  passages.push(...rows.map(r => ({...r, isNew: !first})));
+  renderPassages();
+}
+function renderPassages() {
+  const g = $("gateFilter").value;
+  const rows = passages.filter(p => !g || p.gate === g).slice().reverse();
+  $("passBody").innerHTML = rows.map(p => `
+    <tr class="${p.isNew ? "new" : ""}">
+      <td class="num muted">${p.id}</td>
+      <td class="mono">${p.time_est != null ? clock(p.time_est) : '<span class="muted">' + (p.time_ms / 1000).toFixed(3) + ' s od startu brány</span>'}</td>
+      <td>${esc(p.gate)}</td><td class="mono">${esc(p.runner_id)}</td><td>${esc(p.name)}</td>
+      <td class="num">${p.rssi_max} dBm</td><td class="num">${p.reads}</td>
+      <td class="mono muted">${esc(p.session)} / ${p.seq}</td>
+    </tr>`).join("");
+  passages.forEach(p => p.isNew = false);
+  $("passEmpty").style.display = rows.length ? "none" : "";
+  $("passCount").textContent = rows.length + " průchodů";
+}
+$("gateFilter").onchange = renderPassages;
+
+// ---------- stav bran
+async function loadStatus() {
+  const st = await api("/api/status");
+  $("gates").innerHTML = st.gates.map(g => {
+    const age = (st.server_time - g.last_received) / 1000;
+    const when = age < 60 ? Math.round(age) + " s" : Math.round(age / 60) + " min";
+    return `<span class="gate ${age < 300 ? "ok" : "old"}" title="relace ${esc(g.session)}">${esc(g.gate)} · ${g.passages} · před ${when}</span>`;
+  }).join("");
+  const sel = $("gateFilter"), cur = sel.value;
+  sel.innerHTML = '<option value="">všechny</option>' +
+    st.gates.map(g => `<option ${g.gate === cur ? "selected" : ""}>${esc(g.gate)}</option>`).join("");
+}
+
+// ---------- výsledky
+async function loadResults() {
+  const res = await api("/api/results");
+  $("resBody").innerHTML = res.map(r => `
+    <tr>
+      <td class="num">${r.rank ?? ""}</td><td class="mono">${esc(r.runner_id)}</td>
+      <td>${esc(r.name)}</td><td>${esc(r.category)}</td>
+      <td class="mono">${clock(r.start)}</td><td class="mono">${clock(r.finish)}</td>
+      <td class="num mono"><b>${duration(r.total_ms)}</b></td><td class="muted">${r.status}</td>
+    </tr>`).join("");
+  $("resEmpty").style.display = res.length ? "none" : "";
+}
+
+// ---------- závodníci
+async function loadRunners() {
+  const rs = await api("/api/runners");
+  $("runBody").innerHTML = rs.map(r => `
+    <tr><td class="mono">${esc(r.runner_id)}</td><td>${esc(r.name)}</td><td>${esc(r.category)}</td>
+    <td><button class="link" data-del="${esc(r.runner_id)}">Smazat</button></td></tr>`).join("");
+  $("runEmpty").style.display = rs.length ? "none" : "";
+}
+$("runnerForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $("rId").value.trim();
+  await api("/api/runners/" + encodeURIComponent(id), {
+    method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: $("rName").value.trim(), category: $("rCat").value.trim()})});
+  e.target.reset(); $("rId").focus();
+  loadRunners(); reloadPassages();
+};
+$("runBody").onclick = async (e) => {
+  const id = e.target.dataset.del;
+  if (!id || !confirm("Smazat závodníka " + id + "?")) return;
+  await api("/api/runners/" + encodeURIComponent(id), {method: "DELETE"});
+  loadRunners(); reloadPassages();
+};
+function reloadPassages() { lastId = 0; passages = []; loadPassages(); }
+
+// ---------- obnovování
+async function refresh() {
+  try {
+    await loadStatus();
+    if (tab === "passages") await loadPassages();
+    if (tab === "results") await loadResults();
+    if (tab === "runners") await loadRunners();
+  } catch (err) { console.error(err); }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

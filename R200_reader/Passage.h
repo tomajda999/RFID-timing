@@ -36,9 +36,11 @@ size_t passageToCsv(const Passage &p, const char *gateId, uint32_t sessionId,
                     char *out, size_t outLen);
 
 // Převede průchod na JSON objekt pro odeslání na webový server.
+// sentMs = millis() v okamžiku odeslání – server z rozdílu sentMs - timeMs
+// dopočítá skutečný čas průchodu.
 // Vrací délku textu, nebo 0, když se nevejde do bufferu.
 size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
-                     char *out, size_t outLen);
+                     uint32_t sentMs, char *out, size_t outLen);
 
 // ID závodníka jako text (ASCII z posledních 6 bajtů EPC). Znaky, které by rozbily CSV nebo
 // JSON (čárka, uvozovky, zpětné lomítko), nahradí '_'.
