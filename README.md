@@ -19,3 +19,13 @@ Jednoznačný klíč průchodu: `(gate, session, seq)` – `session` je náhodn�
 z každého startu ESP32, server podle klíče zahodí duplicitně odeslané záznamy.
 
 CSV: `gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads`
+
+## Wi-Fi
+
+1. Zkopíruj `R200_reader/secrets.example.h` jako `R200_reader/secrets.h`.
+2. Vyplň `WIFI_SSID` a `WIFI_PASSWORD` (ESP32 umí jen 2,4 GHz sítě).
+3. `secrets.h` je v `.gitignore` – heslo se do repozitáře nedostane.
+
+ESP32 se připojuje na pozadí a při výpadku se samo připojí znovu. Čtení
+štítků i zápis na SD běží bez ohledu na Wi-Fi; průchody pro server čekají
+ve frontě a odešlou se po připojení.
