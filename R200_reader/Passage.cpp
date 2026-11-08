@@ -5,7 +5,7 @@ const char PASSAGE_CSV_HEADER[] =
     "gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads";
 
 void passageIdText(const Passage &p, char *out, size_t outLen) {
-  R200::bytesToAscii(p.epc, p.epcLen, out, outLen);
+  R200::epcIdToAscii(p.epc, p.epcLen, out, outLen);
   for (char *c = out; *c; c++) {
     if (*c == ',' || *c == '"' || *c == '\\') *c = '_';
   }

@@ -12,6 +12,8 @@
 #include "Passage.h"
 #include "PassageTracker.h"
 #include "PassageLog.h"
+#include "WifiConn.h"
+#include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD – vytvoř podle secrets.example.h
 
 #define R200_RX_PIN   20
 #define R200_TX_PIN   21
@@ -26,10 +28,12 @@ const uint32_t TAG_LOST_MS       = 1000;   // po jaké době bez čtení je prů
 const uint32_t LOCKOUT_MS        = 30000;  // jak dlouho po průchodu se štítek ignoruje
 
 const char GATE_ID[] = "FINISH";           // ID brány v ukládaných datech ("START" / "FINISH")
+const char HOSTNAME[] = "casomira-finish"; // jméno ESP32 v síti
 
 R200           reader(Serial1);
 PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
 PassageLog     passageLog;
+WifiConn       wifi;
 
 uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
@@ -81,6 +85,8 @@ void processSdQueue() {
 // ZATÍM jen vypisuje JSON – sem později přijde HTTP POST (HTTPClient),
 // ok = odpověď serveru 200/201. Při výpadku Wi-Fi záznamy počkají ve frontě.
 void processServerQueue() {
+  if (!wifi.connected()) return;  // bez Wi-Fi nic neodesílat, záznamy čekají
+
   Passage p;
   char json[256];
   if (passageLog.peek(PassageLog::SERVER, p)) {  // max. 1 záznam na průchod loop()
@@ -146,6 +152,8 @@ void setup() {
   Serial.printf("Brána: %s  relace: %08lX\n", GATE_ID, (unsigned long)sessionId);
   Serial.printf("CSV: %s\n", PASSAGE_CSV_HEADER);
 
+  wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOSTNAME);  // připojuje se na pozadí
+
   reader.begin(R200_BAUD, R200_RX_PIN, R200_TX_PIN);
   reader.onTag(onTag);
   tracker.onPassage(onPassage);
@@ -178,6 +186,7 @@ void loop() {
     restartMultiPoll();
   }
 
+  wifi.loop();
   tracker.update(millis());
   processSdQueue();
   processServerQueue();
