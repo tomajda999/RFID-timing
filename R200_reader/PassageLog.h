@@ -4,24 +4,24 @@
 #include "Passage.h"
 
 // Fronta dokončených průchodů v RAM (kruhový buffer) s nezávislými
-// "čtenáři" – jeden pro SD kartu, druhý pro webový server.
+// "čtenáři" – jeden pro zápis do flash, druhý pro webový server.
 //
 //            push()                      peek()/ack()
-//   Tracker ───────> [ … | 41 | 42 | 43 ] ───────> SD karta  (kurzor u 43)
+//   Tracker ───────> [ … | 41 | 42 | 43 ] ───────> flash     (kurzor u 43)
 //                                         ───────> server    (kurzor u 41)
 //
 // Každý čtenář má vlastní kurzor. Záznam si přečte přes peek(), zpracuje
-// ho (zapíše na SD / odešle) a teprve když se to povede, zavolá ack(seq).
+// ho (zapíše do flash / odešle) a teprve když se to povede, zavolá ack(seq).
 // Když zápis nebo odeslání selže, ack() se nezavolá a záznam zůstane
-// ve frontě pro další pokus. Výpadek Wi-Fi tak nezdrží zápis na SD kartu.
+// ve frontě pro další pokus. Výpadek Wi-Fi tak nezdrží zápis do flash.
 //
 // Když se fronta zaplní, nejstarší záznam se přepíše. Čtenář, který ho
-// ještě nezpracoval, o něj přijde – počítá se v dropped(). Proto má SD
-// karta zapisovat průběžně: pak je i po přetečení vše aspoň na kartě
-// a na server se to dá dohrát z ní.
+// ještě nezpracoval, o něj přijde – počítá se v dropped(). Proto se do
+// flash zapisuje průběžně: pak je i po přetečení vše aspoň ve flash
+// a na server se to dá dohrát odtud.
 class PassageLog {
 public:
-  enum Consumer : uint8_t { SD_CARD = 0, SERVER = 1, CONSUMER_COUNT = 2 };
+  enum Consumer : uint8_t { FLASH = 0, SERVER = 1, CONSUMER_COUNT = 2 };
 
   static const uint16_t CAPACITY = 256;  // počet záznamů v RAM (~14 kB)
 

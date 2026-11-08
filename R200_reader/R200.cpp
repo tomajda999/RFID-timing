@@ -6,7 +6,11 @@ R200::R200(HardwareSerial &serial) : _serial(serial) {}
 
 // Spustí UART se zadanou rychlostí na zvolených pinech (8 datových bitů,
 // bez parity, 1 stop bit) a vynuluje parser, aby čekal na začátek rámce.
+// Přijímací buffer je zvětšený (výchozí 256 B vystačí jen na ~22 ms dat
+// při 115200 Bd) – zápis do flash nebo Wi-Fi může loop() na chvíli zdržet
+// a čtení štítků se mezitím nesmí ztratit. Musí se nastavit před begin().
 void R200::begin(uint32_t baud, int8_t rxPin, int8_t txPin) {
+  _serial.setRxBufferSize(RX_BUFFER_SIZE);
   _serial.begin(baud, SERIAL_8N1, rxPin, txPin);
   _state = WAIT_HEADER;
 }

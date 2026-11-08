@@ -13,6 +13,7 @@
 #include "PassageTracker.h"
 #include "PassageLog.h"
 #include "WifiConn.h"
+#include "FlashStore.h"
 #include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD – vytvoř podle secrets.example.h
 
 #define R200_RX_PIN   20
@@ -29,14 +30,19 @@ const uint32_t LOCKOUT_MS        = 30000;  // jak dlouho po průchodu se štíte
 
 const char GATE_ID[] = "FINISH";           // ID brány v ukládaných datech ("START" / "FINISH")
 const char HOSTNAME[] = "casomira-finish"; // jméno ESP32 v síti
+const char PASSAGES_FILE[] = "/passages.csv";  // soubor s průchody ve flash
+const uint32_t FLASH_RETRY_MS = 5000;      // po chybě zápisu do flash zkusit znovu za
 
 R200           reader(Serial1);
 PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
 PassageLog     passageLog;
 WifiConn       wifi;
+FlashStore     flash;
 
 uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
+uint32_t lastFlashFail = 0;
+bool     flashFailed = false;
 
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
@@ -64,20 +70,28 @@ void onPassage(const Passage &p) {
                 (unsigned long)seq, id, t, p.peakRssi, p.readCount);
 }
 
-// Zpracuje frontu pro SD kartu.
-// ZATÍM jen vypisuje CSV řádek – sem později přijde zápis do souboru:
-//   File f = SD.open("/passages.csv", FILE_APPEND);
-//   ok = f && f.println(line); f.close();
-void processSdQueue() {
+// Zapíše nové průchody z fronty do souboru v interní flash.
+// Záznam se potvrdí (ack) až po úspěšném zápisu. Když zápis selže
+// (např. plná flash), záznamy zůstanou ve frontě a zkusí se za FLASH_RETRY_MS.
+void processFlashQueue() {
+  if (flashFailed && millis() - lastFlashFail < FLASH_RETRY_MS) return;
+
   Passage p;
   char line[200];
-  while (passageLog.peek(PassageLog::SD_CARD, p)) {
-    if (passageToCsv(p, GATE_ID, sessionId, line, sizeof(line))) {
-      Serial.printf("  SD  <- %s\n", line);
+  while (passageLog.peek(PassageLog::FLASH, p)) {
+    bool ok = passageToCsv(p, GATE_ID, sessionId, line, sizeof(line)) &&
+              flash.append(line);
+    if (!ok) {
+      flashFailed = true;
+      lastFlashFail = millis();
+      Serial.printf("CHYBA: zápis průchodu #%lu do flash selhal (obsazeno %u / %u B)\n",
+                    (unsigned long)p.seq, (unsigned)flash.usedBytes(),
+                    (unsigned)flash.totalBytes());
+      return;
     }
-    bool ok = true;  // výsledek zápisu na SD
-    if (!ok) break;  // nepovedlo se – zkusí se znovu v dalším průchodu loop()
-    passageLog.ack(PassageLog::SD_CARD, p.seq);
+    flashFailed = false;
+    Serial.printf("  FLASH <- %s\n", line);
+    passageLog.ack(PassageLog::FLASH, p.seq);
   }
 }
 
@@ -143,6 +157,44 @@ void configureReader() {
   Serial.println();
 }
 
+// Jednoduché příkazy ze sériové linky (Serial Monitor, konec řádku "Newline"):
+//   info  – velikost souboru a obsazení flash
+//   dump  – vypíše všechny uložené průchody (CSV)
+//   clear – smaže všechny uložené průchody
+void processSerialCommands() {
+  static char cmd[16];
+  static uint8_t len = 0;
+
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (len < sizeof(cmd) - 1) cmd[len++] = c;
+      continue;
+    }
+    if (len == 0) continue;
+    cmd[len] = '\0';
+    len = 0;
+
+    if (strcmp(cmd, "info") == 0) {
+      Serial.printf("Flash: %s  %u B, obsazeno %u / %u B, průchodů v této relaci %lu\n",
+                    PASSAGES_FILE, (unsigned)flash.fileSize(), (unsigned)flash.usedBytes(),
+                    (unsigned)flash.totalBytes(), (unsigned long)passageLog.total());
+    } else if (strcmp(cmd, "dump") == 0) {
+      // výpis velkého souboru trvá – čtení po dobu výpisu zastavíme,
+      // aby nepřetekl buffer UARTu čtečky
+      reader.stopMultiPoll();
+      Serial.printf("----- začátek %s -----\n", PASSAGES_FILE);
+      flash.dump(Serial);
+      Serial.println("----- konec -----");
+      restartMultiPoll();
+    } else if (strcmp(cmd, "clear") == 0) {
+      Serial.println(flash.clear() ? "Flash: průchody smazány" : "Flash: mazání selhalo");
+    } else {
+      Serial.printf("Neznámý příkaz \"%s\" (info / dump / clear)\n", cmd);
+    }
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -150,8 +202,8 @@ void setup() {
 
   sessionId = esp_random();
   Serial.printf("Brána: %s  relace: %08lX\n", GATE_ID, (unsigned long)sessionId);
-  Serial.printf("CSV: %s\n", PASSAGE_CSV_HEADER);
 
+  flash.begin(PASSAGES_FILE, PASSAGE_CSV_HEADER);
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOSTNAME);  // připojuje se na pozadí
 
   reader.begin(R200_BAUD, R200_RX_PIN, R200_TX_PIN);
@@ -188,6 +240,7 @@ void loop() {
 
   wifi.loop();
   tracker.update(millis());
-  processSdQueue();
+  processFlashQueue();
   processServerQueue();
+  processSerialCommands();
 }
