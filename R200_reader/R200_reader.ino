@@ -42,6 +42,8 @@ const char PASSAGES_FILE[] = "/passages.csv";  // soubor s průchody ve flash
 const uint32_t FLASH_RETRY_MS = 5000;      // po chybě zápisu do flash zkusit znovu za
 const uint32_t SERVER_RETRY_MS = 5000;     // po chybě odeslání na server zkusit znovu za
 const uint8_t  SERVER_BATCH = 10;          // max. průchodů v jednom HTTP požadavku
+const uint32_t NET_TASK_STACK = 8192;      // velikost zásobníku síťové úlohy v bajtech
+const uint32_t NET_TASK_PERIOD_MS = 50;    // jak často síťová úloha kontroluje frontu
 
 R200           reader(Serial1);
 PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
@@ -54,8 +56,9 @@ uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém st
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
 uint32_t lastFlashFail = 0;
 bool     flashFailed = false;
-uint32_t lastServerFail = 0;
-bool     serverFailed = false;
+uint32_t lastServerFail = 0;   // používá jen síťová úloha
+bool     serverFailed = false;  // používá jen síťová úloha
+TaskHandle_t netTask = nullptr;
 
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
@@ -109,7 +112,7 @@ void processFlashQueue() {
 }
 
 // Odešle čekající průchody na server – až SERVER_BATCH najednou jako JSON
-// pole. Záznamy se potvrdí (ack) až po odpovědi 200, jinak zůstanou ve
+// pole. Běží v síťové úloze (networkTask), ne v loop(). Záznamy se potvrdí (ack) až po odpovědi 200, jinak zůstanou ve
 // frontě a zkusí se znovu za SERVER_RETRY_MS. Duplicitní odeslání nevadí,
 // server je podle (gate, session, seq) pozná a přeskočí.
 void processServerQueue() {
@@ -117,25 +120,30 @@ void processServerQueue() {
   if (serverFailed && millis() - lastServerFail < SERVER_RETRY_MS) return;
   if (passageLog.pending(PassageLog::SERVER) == 0) return;
 
+  static Passage batch[SERVER_BATCH];
   static char body[SERVER_BATCH * 260 + 4];
-  size_t len = 0;
-  uint8_t count = 0;
-  uint32_t lastSeq = 0;
-  uint32_t sentMs = millis();
-  Passage p;
+  uint8_t count = passageLog.peekBatch(PassageLog::SERVER, batch, SERVER_BATCH);
+  if (!count) return;
 
+  // JSON se skládá z kopií záznamů – fronta mezitím není zamčená
+  size_t len = 0;
+  uint32_t sentMs = millis();
   body[len++] = '[';
-  while (count < SERVER_BATCH && passageLog.peekAt(PassageLog::SERVER, count, p)) {
-    if (count) body[len++] = ',';
-    size_t n = passageToJson(p, GATE_ID, sessionId, sentMs, body + len, sizeof(body) - len - 2);
-    if (!n) break;
+  for (uint8_t i = 0; i < count; i++) {
+    if (i) body[len++] = ',';
+    size_t n = passageToJson(batch[i], GATE_ID, sessionId, sentMs,
+                             body + len, sizeof(body) - len - 2);
+    if (!n) {             // nevešlo se (nemělo by nastat) – poslat jen to, co je hotové
+      if (i) len--;       // odebrat čárku
+      count = i;
+      break;
+    }
     len += n;
-    lastSeq = p.seq;
-    count++;
   }
   body[len++] = ']';
   body[len] = '\0';
   if (!count) return;
+  uint32_t lastSeq = batch[count - 1].seq;
 
   int code = server.post(body, len);
 
@@ -156,6 +164,26 @@ void processServerQueue() {
                   code == 401 ? " – špatný API klíč" : (code < 0 ? " – server nedostupný" : ""),
                   (unsigned long)passageLog.pending(PassageLog::SERVER));
   }
+}
+
+// Síťová úloha (FreeRTOS task) – odesílání na server běží mimo loop().
+// Čekání na odpověď serveru (až 1,5 s) tak neblokuje zpracování dat ze
+// čtečky a časové značky čtení se nezpožďují. ESP32-C3 má jedno jádro:
+// zatímco tato úloha čeká na síť, plánovač mezitím spouští loop().
+// S loop() sdílí jen frontu passageLog (chráněnou zámkem) a objekt wifi
+// (jen čtení stavu).
+void networkTask(void *) {
+  for (;;) {
+    processServerQueue();
+    vTaskDelay(pdMS_TO_TICKS(NET_TASK_PERIOD_MS));
+  }
+}
+
+void startNetworkTask() {
+  if (!server.enabled()) return;
+  // priorita 1 = stejná jako loop(); úlohy se střídají a síťová úloha
+  // většinu času stejně jen čeká na síť nebo spí ve vTaskDelay()
+  xTaskCreate(networkTask, "net", NET_TASK_STACK, nullptr, 1, &netTask);
 }
 
 // Čeká zadaný čas a mezitím zpracovává data od čtečky
@@ -228,6 +256,13 @@ void processSerialCommands() {
       Serial.printf("Server: čeká na odeslání %lu, ztraceno přetečením fronty %lu\n",
                     (unsigned long)passageLog.pending(PassageLog::SERVER),
                     (unsigned long)passageLog.dropped(PassageLog::SERVER));
+      if (netTask) {
+        // kolik bajtů zásobníku síťové úlohy nebylo nikdy použito –
+        // když se blíží nule, zvětšit NET_TASK_STACK
+        Serial.printf("Síťová úloha: volný zásobník min. %u B z %lu B\n",
+                      (unsigned)uxTaskGetStackHighWaterMark(netTask),
+                      (unsigned long)NET_TASK_STACK);
+      }
     } else if (strcmp(cmd, "dump") == 0) {
       // výpis velkého souboru trvá – čtení po dobu výpisu zastavíme,
       // aby nepřetekl buffer UARTu čtečky
@@ -277,6 +312,7 @@ void setup() {
 
   configureReader();
   restartMultiPoll();
+  startNetworkTask();
 }
 
 void loop() {
@@ -291,7 +327,6 @@ void loop() {
 
   wifi.loop();
   tracker.update(millis());
-  processFlashQueue();
-  processServerQueue();
+  processFlashQueue();   // odesílání na server běží v networkTask()
   processSerialCommands();
 }

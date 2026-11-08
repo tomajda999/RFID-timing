@@ -14,7 +14,7 @@ R200 ──UART──> R200 (ovladač) ──Tag──> PassageTracker ──Pas
 | `PassageTracker.h/.cpp` | tabulka štítků v poli; průchod = čtení s nejsilnějším RSSI; zámek proti dvojímu započtení |
 | `Passage.h/.cpp` | záznam průchodu + převod na CSV řádek a JSON |
 | `FlashStore.h/.cpp` | ukládání průchodů do souboru `/passages.csv` v interní flash (LittleFS) |
-| `ServerClient.h/.cpp` | odesílání průchodů na server (HTTP POST JSON, dávky) |
+| `ServerClient.h/.cpp` | odesílání průchodů na server (HTTP POST JSON, dávky) – běží v samostatné FreeRTOS úloze, aby čekání na síť neblokovalo čtení štítků |
 | `PassageLog.h/.cpp` | kruhová fronta průchodů; flash a server mají vlastní kurzor a potvrzují (`ack`) až úspěšný zápis/odeslání |
 
 Jednoznačný klíč průchodu: `(gate, session, seq)` – `session` je náhodné číslo
