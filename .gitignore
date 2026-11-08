@@ -1,1 +1,4 @@
 R200_reader/secrets.h
+__pycache__/
+*.pyc
+server/casomira.db*

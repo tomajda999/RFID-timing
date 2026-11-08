@@ -33,7 +33,7 @@ size_t passageToCsv(const Passage &p, const char *gateId, uint32_t sessionId,
 }
 
 size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
-                     char *out, size_t outLen) {
+                     uint32_t sentMs, char *out, size_t outLen) {
   char id[PASSAGE_EPC_MAX + 1];
   char epc[2 * PASSAGE_EPC_MAX + 1];
   passageIdText(p, id, sizeof(id));
@@ -42,11 +42,13 @@ size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
   int n = snprintf(out, outLen,
                    "{\"gate\":\"%s\",\"session\":\"%08lX\",\"seq\":%lu,"
                    "\"id\":\"%s\",\"epc\":\"%s\",\"time_ms\":%lu,"
-                   "\"first_ms\":%lu,\"last_ms\":%lu,\"rssi_max\":%d,\"reads\":%u}",
+                   "\"first_ms\":%lu,\"last_ms\":%lu,\"rssi_max\":%d,\"reads\":%u,"
+                   "\"sent_ms\":%lu}",
                    gateId, (unsigned long)sessionId, (unsigned long)p.seq,
                    id, epc,
                    (unsigned long)p.timeMs, (unsigned long)p.firstMs,
-                   (unsigned long)p.lastMs, p.peakRssi, p.readCount);
+                   (unsigned long)p.lastMs, p.peakRssi, p.readCount,
+                   (unsigned long)sentMs);
   return checkLen(n, outLen);
 }
 

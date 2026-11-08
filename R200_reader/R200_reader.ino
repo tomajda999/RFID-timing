@@ -14,7 +14,15 @@
 #include "PassageLog.h"
 #include "WifiConn.h"
 #include "FlashStore.h"
-#include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD – vytvoř podle secrets.example.h
+#include "ServerClient.h"
+#include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD, SERVER_URL – vytvoř podle secrets.example.h
+
+#ifndef SERVER_URL       // starší secrets.h bez serveru -> odesílání vypnuto
+#define SERVER_URL     ""
+#endif
+#ifndef SERVER_API_KEY
+#define SERVER_API_KEY ""
+#endif
 
 #define R200_RX_PIN   20
 #define R200_TX_PIN   21
@@ -32,17 +40,22 @@ const char GATE_ID[] = "FINISH";           // ID brány v ukládaných datech ("
 const char HOSTNAME[] = "casomira-finish"; // jméno ESP32 v síti
 const char PASSAGES_FILE[] = "/passages.csv";  // soubor s průchody ve flash
 const uint32_t FLASH_RETRY_MS = 5000;      // po chybě zápisu do flash zkusit znovu za
+const uint32_t SERVER_RETRY_MS = 5000;     // po chybě odeslání na server zkusit znovu za
+const uint8_t  SERVER_BATCH = 10;          // max. průchodů v jednom HTTP požadavku
 
 R200           reader(Serial1);
 PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
 PassageLog     passageLog;
 WifiConn       wifi;
 FlashStore     flash;
+ServerClient   server;
 
 uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
 uint32_t lastFlashFail = 0;
 bool     flashFailed = false;
+uint32_t lastServerFail = 0;
+bool     serverFailed = false;
 
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
@@ -95,20 +108,53 @@ void processFlashQueue() {
   }
 }
 
-// Zpracuje frontu pro webový server.
-// ZATÍM jen vypisuje JSON – sem později přijde HTTP POST (HTTPClient),
-// ok = odpověď serveru 200/201. Při výpadku Wi-Fi záznamy počkají ve frontě.
+// Odešle čekající průchody na server – až SERVER_BATCH najednou jako JSON
+// pole. Záznamy se potvrdí (ack) až po odpovědi 200, jinak zůstanou ve
+// frontě a zkusí se znovu za SERVER_RETRY_MS. Duplicitní odeslání nevadí,
+// server je podle (gate, session, seq) pozná a přeskočí.
 void processServerQueue() {
-  if (!wifi.connected()) return;  // bez Wi-Fi nic neodesílat, záznamy čekají
+  if (!server.enabled() || !wifi.connected()) return;
+  if (serverFailed && millis() - lastServerFail < SERVER_RETRY_MS) return;
+  if (passageLog.pending(PassageLog::SERVER) == 0) return;
 
+  static char body[SERVER_BATCH * 260 + 4];
+  size_t len = 0;
+  uint8_t count = 0;
+  uint32_t lastSeq = 0;
+  uint32_t sentMs = millis();
   Passage p;
-  char json[256];
-  if (passageLog.peek(PassageLog::SERVER, p)) {  // max. 1 záznam na průchod loop()
-    if (passageToJson(p, GATE_ID, sessionId, json, sizeof(json))) {
-      Serial.printf("  WEB <- %s\n", json);
-    }
-    bool ok = true;  // výsledek odeslání na server
-    if (ok) passageLog.ack(PassageLog::SERVER, p.seq);
+
+  body[len++] = '[';
+  while (count < SERVER_BATCH && passageLog.peekAt(PassageLog::SERVER, count, p)) {
+    if (count) body[len++] = ',';
+    size_t n = passageToJson(p, GATE_ID, sessionId, sentMs, body + len, sizeof(body) - len - 2);
+    if (!n) break;
+    len += n;
+    lastSeq = p.seq;
+    count++;
+  }
+  body[len++] = ']';
+  body[len] = '\0';
+  if (!count) return;
+
+  int code = server.post(body, len);
+
+  if (code == 200) {
+    passageLog.ack(PassageLog::SERVER, lastSeq);
+    serverFailed = false;
+    Serial.printf("  WEB <- %u průchodů odesláno (do #%lu)\n", count, (unsigned long)lastSeq);
+  } else if (code == 400 || code == 413 || code == 422) {
+    // server data odmítl jako neplatná – opakování by nepomohlo a frontu
+    // by zablokovalo. Data zůstávají uložená ve flash.
+    passageLog.ack(PassageLog::SERVER, lastSeq);
+    Serial.printf("CHYBA: server odmítl průchody do #%lu (HTTP %d), přeskočeno\n",
+                  (unsigned long)lastSeq, code);
+  } else {
+    serverFailed = true;
+    lastServerFail = millis();
+    Serial.printf("CHYBA: odeslání na server selhalo (%d%s), čeká %lu průchodů\n", code,
+                  code == 401 ? " – špatný API klíč" : (code < 0 ? " – server nedostupný" : ""),
+                  (unsigned long)passageLog.pending(PassageLog::SERVER));
   }
 }
 
@@ -179,6 +225,9 @@ void processSerialCommands() {
       Serial.printf("Flash: %s  %u B, obsazeno %u / %u B, průchodů v této relaci %lu\n",
                     PASSAGES_FILE, (unsigned)flash.fileSize(), (unsigned)flash.usedBytes(),
                     (unsigned)flash.totalBytes(), (unsigned long)passageLog.total());
+      Serial.printf("Server: čeká na odeslání %lu, ztraceno přetečením fronty %lu\n",
+                    (unsigned long)passageLog.pending(PassageLog::SERVER),
+                    (unsigned long)passageLog.dropped(PassageLog::SERVER));
     } else if (strcmp(cmd, "dump") == 0) {
       // výpis velkého souboru trvá – čtení po dobu výpisu zastavíme,
       // aby nepřetekl buffer UARTu čtečky
@@ -205,6 +254,8 @@ void setup() {
 
   flash.begin(PASSAGES_FILE, PASSAGE_CSV_HEADER);
   wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOSTNAME);  // připojuje se na pozadí
+  server.begin(SERVER_URL, SERVER_API_KEY);
+  Serial.printf("Server: %s\n", server.enabled() ? SERVER_URL : "vypnuto (SERVER_URL v secrets.h)");
 
   reader.begin(R200_BAUD, R200_RX_PIN, R200_TX_PIN);
   reader.onTag(onTag);

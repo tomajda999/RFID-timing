@@ -20,9 +20,13 @@ void PassageLog::catchUp(Consumer c) {
 }
 
 bool PassageLog::peek(Consumer c, Passage &out) {
+  return peekAt(c, 0, out);
+}
+
+bool PassageLog::peekAt(Consumer c, uint32_t index, Passage &out) {
   catchUp(c);
-  if (_cursor[c] >= _head) return false;
-  out = _buf[_cursor[c] % CAPACITY];
+  if (index >= _head - _cursor[c]) return false;
+  out = _buf[(_cursor[c] + index) % CAPACITY];
   return true;
 }
 

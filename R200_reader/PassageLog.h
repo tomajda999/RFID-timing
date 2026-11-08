@@ -31,6 +31,10 @@ public:
   // Vrátí nejstarší záznam, který čtenář ještě nepotvrdil. false = nic není
   bool peek(Consumer c, Passage &out);
 
+  // Vrátí index-tý nepotvrzený záznam (0 = nejstarší) – pro odesílání dávek.
+  // ack(seq posledního záznamu dávky) pak potvrdí celou dávku najednou.
+  bool peekAt(Consumer c, uint32_t index, Passage &out);
+
   // Potvrdí, že záznam se zadaným seq (z peek()) byl úspěšně zpracován
   void ack(Consumer c, uint32_t seq);
 
