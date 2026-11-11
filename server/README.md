@@ -59,7 +59,13 @@ bránou `START` před ním.
 | GET / PUT / DELETE | `/api/runners[/{id}]` | registrace závodníků |
 | GET | `/docs` | automatická dokumentace API (Swagger) |
 
-## Spuštění
+## Nasazení na Raspberry Pi / Ubuntu Server
+
+Trvalý provoz jako služba systemd (start po zapnutí, restart po pádu):
+`sudo bash server/deploy/install.sh` – podrobný návod včetně hotspotu na
+Raspberry Pi, pevné IP a zálohování je v [deploy/README.md](deploy/README.md).
+
+## Spuštění pro vývoj
 
 ```bash
 cd server
@@ -78,4 +84,4 @@ a stejnou hodnotu dej do `SERVER_API_KEY` v `secrets.h`.
 
 **Vyzkoušení bez hardwaru:** `python simulate_gate.py --runners 10`
 
-**Testy:** `pytest tests`
+**Testy:** `pip install -r requirements-dev.txt` a pak `pytest tests`

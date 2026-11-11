@@ -1,5 +1,2 @@
 fastapi>=0.110
 uvicorn>=0.29
-# jen pro testy
-pytest>=8
-httpx>=0.27

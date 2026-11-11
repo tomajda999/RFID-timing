@@ -1,0 +1,32 @@
+# Služba systemd pro server časomíry.
+# Instaluje ji deploy/install.sh (cesty v něm odpovídají výchozí instalaci).
+[Unit]
+Description=Casomira - server casomiry (FastAPI + SQLite)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=casomira
+Group=casomira
+WorkingDirectory=/opt/casomira
+Environment=CASOMIRA_DB=/var/lib/casomira/casomira.db
+Environment=CASOMIRA_PORT=8000
+# volitelné nastavení (např. CASOMIRA_API_KEY=...), soubor nemusí existovat
+EnvironmentFile=-/etc/casomira.env
+ExecStart=/bin/sh -c 'exec /opt/casomira/venv/bin/uvicorn main:app --host 0.0.0.0 --port "$CASOMIRA_PORT"'
+Restart=always
+RestartSec=3
+
+# databáze v /var/lib/casomira (systemd složku vytvoří a nastaví vlastníka)
+StateDirectory=casomira
+StateDirectoryMode=0750
+
+# omezení oprávnění – služba smí zapisovat jen do své datové složky
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
