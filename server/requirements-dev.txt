@@ -1,0 +1,4 @@
+# závislosti pro testy (na serveru v provozu nejsou potřeba)
+-r requirements.txt
+pytest>=8
+httpx>=0.27
