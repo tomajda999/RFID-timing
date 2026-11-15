@@ -1,4 +1,4 @@
-R200_reader/secrets.h
+secrets.h
 __pycache__/
 *.pyc
 server/casomira.db*

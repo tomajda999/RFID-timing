@@ -76,7 +76,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
 Webové rozhraní: `http://localhost:8000`. IP adresu počítače (např. z `ipconfig`
-/ `ip a`) zapiš do `SERVER_URL` v `R200_reader/secrets.h`:
+/ `ip a`) zapiš do `SERVER_URL` v `secrets.h` obou bran (`brana_start/`, `brana_cil/`):
 `http://192.168.1.10:8000/api/passages`. Firewall musí povolit port 8000.
 
 Volitelně API klíč: spusť server s proměnnou `CASOMIRA_API_KEY=tajne`

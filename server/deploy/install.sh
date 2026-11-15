@@ -86,7 +86,7 @@ for _ in $(seq 1 20); do
       echo "  http://$ip:$PORT"
     done
     echo
-    echo "Do R200_reader/secrets.h zapiš:"
+    echo "Do brana_start/secrets.h a brana_cil/secrets.h zapiš:"
     echo "  #define SERVER_URL \"http://$(hostname -I | awk '{print $1}'):$PORT/api/passages\""
     exit 0
   fi
