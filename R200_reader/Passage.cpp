@@ -52,6 +52,19 @@ size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
   return checkLen(n, outLen);
 }
 
+bool isRunnerEpc(const uint8_t *epc, uint8_t len) {
+  const uint8_t prefixLen = sizeof(RUNNER_ID_PREFIX) - 1;     // 3 ("UNI")
+  const uint8_t idLen = R200::ID_LEN;                         // 6
+  if (len < idLen) return false;
+
+  const uint8_t *id = epc + (len - idLen);                    // posledních 6 bajtů
+  if (memcmp(id, RUNNER_ID_PREFIX, prefixLen) != 0) return false;
+  for (uint8_t i = prefixLen; i < idLen; i++) {
+    if (id[i] < '0' || id[i] > '9') return false;
+  }
+  return true;
+}
+
 void formatTimeMs(uint32_t ms, char *out, size_t outLen) {
   snprintf(out, outLen, "%02lu:%02lu:%02lu.%03lu",
            (unsigned long)(ms / 3600000UL),

@@ -54,6 +54,7 @@ ServerClient   server;
 
 uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
+uint32_t foreignReads = 0; // počet čtení cizích štítků (mimo UNI000–UNI999)
 uint32_t lastFlashFail = 0;
 bool     flashFailed = false;
 uint32_t lastServerFail = 0;   // používá jen síťová úloha
@@ -63,6 +64,13 @@ TaskHandle_t netTask = nullptr;
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
 void onTag(const R200::Tag &tag) {
+  // jen štítky závodníků (UNI000–UNI999); ostatní se zahodí hned tady,
+  // takže nezabírají tabulku štítků a neukládají se do flash ani na server
+  if (!isRunnerEpc(tag.epc, tag.epcLen)) {
+    foreignReads++;
+    return;
+  }
+
   PassageTracker::ReadResult r = tracker.onRead(tag);
 
   if (r == PassageTracker::READ_NEW) {
@@ -253,6 +261,8 @@ void processSerialCommands() {
       Serial.printf("Flash: %s  %u B, obsazeno %u / %u B, průchodů v této relaci %lu\n",
                     PASSAGES_FILE, (unsigned)flash.fileSize(), (unsigned)flash.usedBytes(),
                     (unsigned)flash.totalBytes(), (unsigned long)passageLog.total());
+      Serial.printf("Ignorovaná čtení cizích štítků (mimo %s000–%s999): %lu\n",
+                    RUNNER_ID_PREFIX, RUNNER_ID_PREFIX, (unsigned long)foreignReads);
       Serial.printf("Server: čeká na odeslání %lu, ztraceno přetečením fronty %lu\n",
                     (unsigned long)passageLog.pending(PassageLog::SERVER),
                     (unsigned long)passageLog.dropped(PassageLog::SERVER));
