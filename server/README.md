@@ -38,6 +38,12 @@ dopočítá skutečný čas: `time_est = čas přijetí − (sent_ms − time_ms
 Chyba odhadu je doba přenosu po síti (v lokální síti jednotky až desítky ms).
 Přesnější řešení je synchronizace času bran přes NTP/GPS.
 
+**Synchronizované brány.** Když se brány před závodem synchronizovaly přes
+ESP-NOW, posílají stejné `sync` a `time_ms` ve společné časové základně.
+Čas závodníka se pak počítá přímo z hodin bran (`time_ms` cíl − start) –
+přesně, nezávisle na síti. Jinak se použije odhad `time_est` (ve výsledcích
+označený `≈`). Webové rozhraní v záhlaví ukazuje, jestli jsou brány synchronizované.
+
 **Výsledky.** Čas závodníka = první průchod bránou `FINISH` − poslední průchod
 bránou `START` před ním.
 
@@ -45,7 +51,7 @@ bránou `START` před ním.
 
 | tabulka | obsah |
 |---|---|
-| `passages` | průchody z bran: gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms, rssi_max, reads, sent_ms, received_at, time_est; `UNIQUE(gate, session, seq)` |
+| `passages` | průchody z bran: gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms, rssi_max, reads, sent_ms, received_at, time_est, sync; `UNIQUE(gate, session, seq)` |
 | `runners` | registrace: runner_id (ID čipu), name, category |
 
 ## API

@@ -34,6 +34,7 @@ public:
 
 private:
   bool createFile();
+  bool headerMatches();
 
   const char *_path = nullptr;
   const char *_header = nullptr;

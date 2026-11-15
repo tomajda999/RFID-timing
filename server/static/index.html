@@ -29,6 +29,7 @@
   .gate { font-size: 13px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); }
   .gate::before { content: "●"; margin-right: 6px; }
   .gate.ok::before { color: var(--ok); } .gate.old::before { color: var(--warn); }
+  .sync { font-size: 13px; } .sync.ok { color: var(--ok); } .sync.warn { color: var(--warn); }
   main { padding: 16px; max-width: 1100px; margin: 0 auto; }
   section { display: none; } section.active { display: block; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
@@ -60,6 +61,7 @@
     <button data-tab="runners">Závodníci</button>
   </nav>
   <div id="gates"></div>
+  <span id="syncState" class="sync"></span>
 </header>
 
 <main>
@@ -160,8 +162,13 @@ async function loadStatus() {
   $("gates").innerHTML = st.gates.map(g => {
     const age = (st.server_time - g.last_received) / 1000;
     const when = age < 60 ? Math.round(age) + " s" : Math.round(age / 60) + " min";
-    return `<span class="gate ${age < 300 ? "ok" : "old"}" title="relace ${esc(g.session)}">${esc(g.gate)} · ${g.passages} · před ${when}</span>`;
+    return `<span class="gate ${age < 300 ? "ok" : "old"}" title="relace ${esc(g.session)}${g.sync ? ", synchronizace " + esc(g.sync) : ", bez synchronizace času"}">${esc(g.gate)} · ${g.passages} · před ${when}</span>`;
   }).join("");
+  // stav synchronizace: všechny brány se stejným sync = společný čas
+  const syncs = new Set(st.gates.map(g => g.sync || ""));
+  $("syncState").textContent = !st.gates.length ? "" :
+    (syncs.size === 1 && !syncs.has("") ? "⏱ čas bran synchronizován" : "⚠ brány nejsou synchronizované – časy jsou odhad");
+  $("syncState").className = "sync " + (syncs.size === 1 && !syncs.has("") ? "ok" : "warn");
   const sel = $("gateFilter"), cur = sel.value;
   sel.innerHTML = '<option value="">všechny</option>' +
     st.gates.map(g => `<option ${g.gate === cur ? "selected" : ""}>${esc(g.gate)}</option>`).join("");
@@ -175,7 +182,9 @@ async function loadResults() {
       <td class="num">${r.rank ?? ""}</td><td class="mono">${esc(r.runner_id)}</td>
       <td>${esc(r.name)}</td><td>${esc(r.category)}</td>
       <td class="mono">${clock(r.start)}</td><td class="mono">${clock(r.finish)}</td>
-      <td class="num mono"><b>${duration(r.total_ms)}</b></td><td class="muted">${r.status}</td>
+      <td class="num mono"><b>${duration(r.total_ms)}</b>${r.total_ms != null && !r.synced
+        ? ' <span class="muted" title="odhad z času přijetí serverem – brány nebyly synchronizované">≈</span>' : ''}</td>
+      <td class="muted">${r.status}</td>
     </tr>`).join("");
   $("resEmpty").style.display = res.length ? "none" : "";
 }

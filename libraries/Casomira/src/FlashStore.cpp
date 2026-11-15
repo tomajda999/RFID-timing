@@ -12,12 +12,39 @@ bool FlashStore::begin(const char *path, const char *csvHeader) {
     return false;
   }
 
+  // soubor ze starší verze (jiné sloupce CSV) odložit stranou, ať se nemíchají
+  if (LittleFS.exists(_path) && !headerMatches()) {
+    char old[48];
+    for (int i = 1; i < 100; i++) {
+      snprintf(old, sizeof(old), "%s.old%d", _path, i);
+      if (!LittleFS.exists(old)) break;
+    }
+    LittleFS.rename(_path, old);
+    Serial.printf("Flash: soubor se starým formátem přejmenován na %s\n", old);
+  }
+
   _ready = LittleFS.exists(_path) || createFile();
   if (_ready) {
     Serial.printf("Flash: %s  %u B, obsazeno %u / %u B\n", _path,
                   (unsigned)fileSize(), (unsigned)usedBytes(), (unsigned)totalBytes());
   }
   return _ready;
+}
+
+// Porovná první řádek souboru s aktuální hlavičkou CSV
+bool FlashStore::headerMatches() {
+  File f = LittleFS.open(_path, FILE_READ);
+  if (!f) return false;
+  char line[128];
+  size_t n = 0;
+  while (f.available() && n < sizeof(line) - 1) {
+    int c = f.read();
+    if (c == '\n' || c == '\r' || c < 0) break;
+    line[n++] = (char)c;
+  }
+  line[n] = '\0';
+  f.close();
+  return strcmp(line, _header) == 0;
 }
 
 bool FlashStore::createFile() {

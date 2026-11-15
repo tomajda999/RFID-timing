@@ -2,7 +2,13 @@
 #include "R200.h"
 
 const char PASSAGE_CSV_HEADER[] =
-    "gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads";
+    "gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads,sync";
+
+// ID synchronizace jako text: 8 hex znaků, prázdné když brána není synchronizovaná
+static void syncText(uint32_t syncId, char *out, size_t outLen) {
+  if (syncId) snprintf(out, outLen, "%08lX", (unsigned long)syncId);
+  else out[0] = '\0';
+}
 
 void passageIdText(const Passage &p, char *out, size_t outLen) {
   R200::epcIdToAscii(p.epc, p.epcLen, out, outLen);
@@ -24,11 +30,14 @@ size_t passageToCsv(const Passage &p, const char *gateId, uint32_t sessionId,
   passageIdText(p, id, sizeof(id));
   R200::bytesToHex(p.epc, p.epcLen, epc, sizeof(epc));
 
-  int n = snprintf(out, outLen, "%s,%08lX,%lu,%s,%s,%lu,%lu,%lu,%d,%u",
+  char sync[9];
+  syncText(p.syncId, sync, sizeof(sync));
+
+  int n = snprintf(out, outLen, "%s,%08lX,%lu,%s,%s,%lu,%lu,%lu,%d,%u,%s",
                    gateId, (unsigned long)sessionId, (unsigned long)p.seq,
                    id, epc,
                    (unsigned long)p.timeMs, (unsigned long)p.firstMs,
-                   (unsigned long)p.lastMs, p.peakRssi, p.readCount);
+                   (unsigned long)p.lastMs, p.peakRssi, p.readCount, sync);
   return checkLen(n, outLen);
 }
 
@@ -38,17 +47,19 @@ size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
   char epc[2 * PASSAGE_EPC_MAX + 1];
   passageIdText(p, id, sizeof(id));
   R200::bytesToHex(p.epc, p.epcLen, epc, sizeof(epc));
+  char sync[9];
+  syncText(p.syncId, sync, sizeof(sync));
 
   int n = snprintf(out, outLen,
                    "{\"gate\":\"%s\",\"session\":\"%08lX\",\"seq\":%lu,"
                    "\"id\":\"%s\",\"epc\":\"%s\",\"time_ms\":%lu,"
                    "\"first_ms\":%lu,\"last_ms\":%lu,\"rssi_max\":%d,\"reads\":%u,"
-                   "\"sent_ms\":%lu}",
+                   "\"sent_ms\":%lu,\"sync\":\"%s\"}",
                    gateId, (unsigned long)sessionId, (unsigned long)p.seq,
                    id, epc,
                    (unsigned long)p.timeMs, (unsigned long)p.firstMs,
                    (unsigned long)p.lastMs, p.peakRssi, p.readCount,
-                   (unsigned long)sentMs);
+                   (unsigned long)sentMs, sync);
   return checkLen(n, outLen);
 }
 

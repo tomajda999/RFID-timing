@@ -17,6 +17,7 @@ public:
   void loop();
 
   bool connected() const;
+  bool enabled() const { return _ssid && _ssid[0]; }  // prázdné SSID = bez Wi-Fi
 
 private:
   static const uint32_t RETRY_MS = 15000;  // jak dlouho čekat na připojení, než to zkusit znovu

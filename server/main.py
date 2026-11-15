@@ -41,6 +41,7 @@ class PassageIn(BaseModel):
     rssi_max: int = Field(ge=-128, le=127)
     reads: int = Field(ge=0, le=65535)
     sent_ms: Optional[int] = Field(default=None, ge=0, lt=UINT32)
+    sync: Optional[str] = Field(default=None, max_length=16, pattern=r"^[0-9A-Fa-f]*$")
 
 
 class RunnerIn(BaseModel):
@@ -92,11 +93,12 @@ def create_app(db_path: Optional[str] = None, api_key: Optional[str] = None) -> 
                 cur = conn.execute(
                     """INSERT OR IGNORE INTO passages
                        (gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms,
-                        rssi_max, reads, sent_ms, received_at, time_est)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        rssi_max, reads, sent_ms, received_at, time_est, sync)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (p.gate.upper(), p.session.upper(), p.seq, p.id, p.epc.upper(),
                      p.time_ms, p.first_ms, p.last_ms, p.rssi_max, p.reads,
-                     p.sent_ms, received, estimate_time(p, received)),
+                     p.sent_ms, received, estimate_time(p, received),
+                     p.sync.upper() if p.sync else None),
                 )
                 inserted += cur.rowcount
         return {"inserted": inserted, "duplicates": len(items) - inserted}
@@ -126,7 +128,9 @@ def create_app(db_path: Optional[str] = None, api_key: Optional[str] = None) -> 
         gates = conn.execute(
             """SELECT gate, COUNT(*) AS passages, MAX(received_at) AS last_received,
                       (SELECT session FROM passages p2 WHERE p2.gate = p.gate
-                       ORDER BY received_at DESC, id DESC LIMIT 1) AS session
+                       ORDER BY received_at DESC, id DESC LIMIT 1) AS session,
+                      (SELECT sync FROM passages p3 WHERE p3.gate = p.gate
+                       ORDER BY received_at DESC, id DESC LIMIT 1) AS sync
                FROM passages p GROUP BY gate ORDER BY gate"""
         ).fetchall()
         return {"server_time": int(time.time() * 1000), "gates": [dict(g) for g in gates]}
@@ -188,14 +192,28 @@ def estimate_time(p: PassageIn, received_ms: int) -> Optional[int]:
     return received_ms - age
 
 
+def race_time(start, finish) -> tuple[int, bool]:
+    """Čas závodníka v ms a zda je spočítaný ze synchronizovaných hodin bran."""
+    if start["sync"] and start["sync"] == finish["sync"]:
+        diff = (finish["time_ms"] - start["time_ms"]) % UINT32  # přetečení millis()
+        if diff < UINT32 // 2:                                  # záporný rozdíl = nesmysl
+            return diff, True
+    return finish["time_est"] - start["time_est"], False
+
+
 def compute_results(conn) -> list[dict]:
-    """Výsledky: čas = první průchod cílem po startu − průchod startem.
+    """Výsledky: čas = první průchod cílem po startu − poslední průchod startem.
+
+    Když mají průchod startem i cílem stejné sync (brány se před závodem
+    synchronizovaly přes ESP-NOW), počítá se čas přímo z hodin bran:
+    time_ms(cíl) − time_ms(start). Je to přesné na jednotky ms a nezávisí na
+    Wi-Fi ani hodinách serveru. Jinak se použije odhad z času přijetí (time_est).
 
     Když závodník nemá průchod startem, je ve výsledcích bez času
     (status "bez startu"), stejně tak bez průchodu cílem ("na trati").
     """
     rows = conn.execute(
-        """SELECT runner_id, gate, time_est FROM passages
+        """SELECT runner_id, gate, time_est, time_ms, sync FROM passages
            WHERE time_est IS NOT NULL AND gate IN ('START', 'FINISH')
            ORDER BY time_est"""
     ).fetchall()
@@ -206,16 +224,19 @@ def compute_results(conn) -> list[dict]:
         d = data.setdefault(r["runner_id"], {"start": None, "finish": None})
         if r["gate"] == "START":
             if d["finish"] is None:
-                d["start"] = r["time_est"]  # poslední průchod startem před cílem
+                d["start"] = r       # poslední průchod startem před cílem
         elif d["start"] is not None and d["finish"] is None:
-            d["finish"] = r["time_est"]     # první průchod cílem po startu
+            d["finish"] = r          # první průchod cílem po startu
         elif d["start"] is None and d["finish"] is None:
-            d["finish_no_start"] = r["time_est"]
+            d["finish_no_start"] = r
 
     results = []
     for runner_id, d in data.items():
         info = runners.get(runner_id, {})
-        total = d["finish"] - d["start"] if d["start"] is not None and d["finish"] is not None else None
+        start, finish = d["start"], d["finish"]
+        total, synced = None, False
+        if start is not None and finish is not None:
+            total, synced = race_time(start, finish)
         if total is not None:
             status = "dokončil"
         elif d["start"] is not None:
@@ -226,9 +247,10 @@ def compute_results(conn) -> list[dict]:
             "runner_id": runner_id,
             "name": info.get("name", ""),
             "category": info.get("category", ""),
-            "start": d["start"],
-            "finish": d["finish"] if d["finish"] is not None else d.get("finish_no_start"),
+            "start": start["time_est"] if start is not None else None,
+            "finish": (finish or d.get("finish_no_start") or {"time_est": None})["time_est"],
             "total_ms": total,
+            "synced": synced,
             "status": status,
         })
 

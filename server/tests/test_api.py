@@ -125,3 +125,62 @@ def test_status_and_index(client):
     st = client.get("/api/status").json()
     assert {g["gate"] for g in st["gates"]} == {"START", "FINISH"}
     assert client.get("/").status_code == 200
+
+
+def test_synced_results_use_gate_clocks(client):
+    """Se stejným sync se čas počítá z time_ms bran, ne z času přijetí."""
+    # time_ms jsou ve společném čase bran (po ESP-NOW synchronizaci): závodník
+    # běžel přesně 61 234 ms. Odhad z času přijetí (time_est) by tu dal jen
+    # pár set ms, protože test posílá oba průchody hned po sobě.
+    client.post("/api/passages", json=[
+        dict(passage(gate="START", seq=1, rid="UNI001", time_ms=100000, sent_ms=100500,
+                     session="5A"), sync="AAAA0001"),
+        dict(passage(gate="START", seq=2, rid="UNI002", time_ms=100000, sent_ms=100500,
+                     session="5A"), sync=""),           # start bez synchronizace
+    ])
+    client.post("/api/passages", json=[
+        dict(passage(seq=1, rid="UNI001", time_ms=161234, sent_ms=161534), sync="aaaa0001"),
+        dict(passage(seq=2, rid="UNI002", time_ms=161234, sent_ms=161534), sync="AAAA0001"),
+    ])
+    res = {r["runner_id"]: r for r in client.get("/api/results").json()}
+    assert res["UNI001"]["synced"] is True
+    assert res["UNI001"]["total_ms"] == 61234
+    assert res["UNI002"]["synced"] is False      # start bez sync -> odhad
+    assert res["UNI002"]["total_ms"] != 61234
+
+
+def test_synced_results_millis_wrap(client):
+    client.post("/api/passages", json=dict(
+        passage(gate="START", rid="UNI001", time_ms=2**32 - 1000, sent_ms=2**32 - 900, session="5A"),
+        sync="AB"))
+    client.post("/api/passages", json=dict(
+        passage(rid="UNI001", time_ms=4000, sent_ms=4100), sync="AB"))
+    r = client.get("/api/results").json()[0]
+    assert r["synced"] and r["total_ms"] == 5000
+
+
+def test_status_shows_sync(client):
+    client.post("/api/passages", json=dict(passage(), sync="AAAA0001"))
+    assert client.get("/api/status").json()["gates"][0]["sync"] == "AAAA0001"
+
+
+def test_migrate_old_database(tmp_path):
+    """Databáze ze starší verze (bez sloupce sync) se doplní a data zůstanou."""
+    import sqlite3
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE passages (id INTEGER PRIMARY KEY AUTOINCREMENT, gate TEXT NOT NULL,
+          session TEXT NOT NULL, seq INTEGER NOT NULL, runner_id TEXT NOT NULL, epc TEXT NOT NULL,
+          time_ms INTEGER NOT NULL, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL,
+          rssi_max INTEGER NOT NULL, reads INTEGER NOT NULL, sent_ms INTEGER,
+          received_at INTEGER NOT NULL, time_est INTEGER, UNIQUE (gate, session, seq));
+        INSERT INTO passages (gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms,
+          rssi_max, reads, received_at) VALUES ('FINISH','A1',1,'UNI001','00',1,1,1,-50,1,0);
+    """)
+    conn.close()
+    app = create_app(db_path=str(path), api_key="")
+    with TestClient(app) as c:
+        assert len(c.get("/api/passages").json()) == 1
+        assert c.post("/api/passages", json=dict(passage(seq=2), sync="AB")).status_code == 200
+        assert c.get("/api/passages").json()[1]["sync"] == "AB"

@@ -1,5 +1,7 @@
 #include "WifiConn.h"
 #include <WiFi.h>
+#include <esp_wifi.h>
+#include "TimeSync.h"
 
 // Čitelný popis stavu Wi-Fi pro výpis do sériové linky
 static const char *statusText(wl_status_t s) {
@@ -23,6 +25,13 @@ void WifiConn::begin(const char *ssid, const char *password, const char *hostnam
   WiFi.setAutoReconnect(true);
 
   Serial.printf("Wi-Fi: MAC %s, hostname %s\n", WiFi.macAddress().c_str(), hostname);
+  if (!enabled()) {
+    // bez Wi-Fi sítě: rádio zapnuté jen kvůli ESP-NOW, na pevném kanálu
+    WiFi.disconnect();
+    esp_wifi_set_channel(TimeSync::ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+    Serial.printf("Wi-Fi: bez sítě (WIFI_SSID je prázdné), kanál %d\n", TimeSync::ESPNOW_CHANNEL);
+    return;
+  }
   connect();
 }
 
@@ -34,6 +43,7 @@ void WifiConn::connect() {
 }
 
 void WifiConn::loop() {
+  if (!enabled()) return;
   bool now = connected();
 
   // vypsat změnu stavu

@@ -21,6 +21,28 @@ server/                       server s databází a webovým rozhraním
 Průchody stejného čipu bližší než ochranné okno se sloučí do jednoho záznamu
 (ochrana proti duplicitnímu čtení). Čas průchodu = čtení s nejsilnějším RSSI.
 
+### Synchronizace času (ESP-NOW)
+
+Startovní brána je **hlavní** (její hodiny jsou referenční), cílová
+**podřízená**. Podřízená brána se po zapnutí **jednou** synchronizuje:
+přes ESP-NOW pošle 30 dotazů, změří posun hodin (princip NTP) a použije
+měření s nejkratší odezvou. Přesnost je typicky lepší než 1 ms.
+
+Postup před závodem:
+1. Zapni startovní bránu, pak cílovou – obě v dosahu rádia (klidně vedle sebe).
+2. Na cílové bráně počkej na `Sync: HOTOVO – posun …` (příkaz `info` ukáže stav).
+3. Brány odnes na místo **bez vypnutí** (powerbanka) – po restartu se hodiny
+   ESP32 nulují a synchronizace se ztratí. Znovu: příkaz `sync` na cílové bráně.
+
+Brány musí vysílat na stejném kanálu: buď jsou obě připojené ke stejné Wi-Fi,
+nebo obě bez Wi-Fi (`WIFI_SSID ""` → kanál 1).
+
+Průchody pak nesou `sync` (ID synchronizace) a časy ve společné časové
+základně. Server čas závodníka spočítá přímo z hodin bran
+(`time_ms` cíl − `time_ms` start), bez vlivu Wi-Fi a hodin serveru.
+Krystal ESP32 se může odchylovat o desítky ppm – za 2 hodiny závodu se hodiny
+bran mohou rozejít o desítky ms.
+
 ### Arduino IDE
 
 1. **File → Preferences → Sketchbook location** nastav na složku repozitáře
@@ -40,6 +62,7 @@ R200 ──UART──> R200 (ovladač) ──Tag──> PassageTracker ──Pas
 
 | Soubor | Účel |
 |---|---|
+| `TimeSync.h/.cpp` | jednorázová synchronizace času bran přes ESP-NOW (hlavní / podřízená brána) |
 | `GateApp.h/.cpp` | společný program brány (`gateSetup`, `gateLoop`), nastavení `GateConfig` |
 | `R200.h/.cpp` | komunikace se čtečkou, každé čtení = `Tag` s časovou značkou |
 | `PassageTracker.h/.cpp` | tabulka štítků v poli; průchod = čtení s nejsilnějším RSSI; ochranné okno, režim start (nejnovější) / cíl (nejstarší) |
@@ -51,7 +74,8 @@ R200 ──UART──> R200 (ovladač) ──Tag──> PassageTracker ──Pas
 Jednoznačný klíč průchodu: `(gate, session, seq)` – `session` je náhodné číslo
 z každého startu ESP32, server podle klíče zahodí duplicitně odeslané záznamy.
 
-CSV: `gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads`
+CSV: `gate,session,seq,id,epc,time_ms,first_ms,last_ms,rssi_max,reads,sync`
+(soubor ve flash se starší hlavičkou se při startu přejmenuje na `passages.csv.oldN`)
 
 ## Wi-Fi
 
