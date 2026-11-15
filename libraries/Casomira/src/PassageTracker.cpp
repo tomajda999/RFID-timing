@@ -105,6 +105,7 @@ void PassageTracker::emit(const Slot &s, const Run &r) {
   p.lastMs = r.lastMs;
   p.peakRssi = r.peakRssi;
   p.readCount = r.readCount;
+  p.syncId = 0;  // časy jsou místní; na společný čas je převede GateApp
   if (_callback) _callback(p);
 }
 

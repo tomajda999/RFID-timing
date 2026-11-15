@@ -25,6 +25,8 @@ struct Passage {
   uint32_t lastMs;                // poslední čtení štítku
   int8_t   peakRssi;              // nejsilnější RSSI (dBm)
   uint16_t readCount;             // počet čtení během průchodu
+  uint32_t syncId;                // ID synchronizace času (0 = časy jen z místních
+                                  // hodin brány); stejné syncId = společná časová základna
 };
 
 // Hlavička CSV souboru – pořadí sloupců odpovídá passageToCsv()

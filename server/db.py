@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS passages (
     sent_ms     INTEGER,                    -- millis() ESP32 v okamžiku odeslání
     received_at INTEGER NOT NULL,           -- čas přijetí serverem (Unix ms)
     time_est    INTEGER,                    -- odhad skutečného času průchodu (Unix ms)
+    sync        TEXT,                       -- ID synchronizace času bran (ESP-NOW); stejné
+                                            -- sync = time_ms ve společné časové základně
     UNIQUE (gate, session, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_passages_runner ON passages (runner_id);
@@ -51,3 +53,12 @@ def connect(path: str) -> sqlite3.Connection:
 def init(path: str) -> None:
     with closing(connect(path)) as conn:
         conn.executescript(SCHEMA)
+        migrate(conn)
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Doplní sloupce, které ve starší databázi chybí (data zůstanou)."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(passages)")}
+    if "sync" not in cols:
+        conn.execute("ALTER TABLE passages ADD COLUMN sync TEXT")
+        conn.commit()

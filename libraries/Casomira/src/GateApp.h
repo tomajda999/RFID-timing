@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include "R200.h"
 #include "PassageTracker.h"
+#include "TimeSync.h"
 
 // Společný program brány časomíry (start i cíl). Sketch brana_start /
 // brana_cil jen vyplní GateConfig a zavolá gateSetup() a gateLoop().
@@ -18,6 +19,9 @@ struct GateConfig {
   PassageTracker::Mode mode = PassageTracker::KEEP_FIRST;
   uint32_t tagLostMs = 1000;              // průchod skončil po této době bez čtení
   uint32_t windowMs  = 30000;             // ochranné okno proti duplicitám
+
+  // --- synchronizace času přes ESP-NOW (viz TimeSync.h)
+  TimeSync::Role syncRole = TimeSync::OFF; // MASTER = referenční čas, SLAVE = přizpůsobí se
 
   // --- síť (secrets.h)
   const char *wifiSsid     = "";

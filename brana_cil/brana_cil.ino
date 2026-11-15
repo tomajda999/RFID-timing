@@ -5,6 +5,10 @@
 // stejného čipu během ochranného okna se ignorují (závodník postává za
 // cílem u antény) – každé čtení okno prodlouží. Průchod se uloží hned.
 //
+// Synchronizace času: PODŘÍZENÁ brána. Po zapnutí se jednou synchronizuje
+// se startovní bránou přes ESP-NOW (startovní brána musí být zapnutá
+// a v dosahu). Po synchronizaci bránu nerestartuj. Znovu: příkaz "sync".
+//
 // Zapojení:  R200 TX -> GPIO20 (RX ESP32)
 //            R200 RX <- GPIO21 (TX ESP32)
 //            GND společná
@@ -31,6 +35,7 @@ void setup() {
   cfg.mode     = PassageTracker::KEEP_FIRST;   // platí nejstarší průchod
   cfg.windowMs = 30000;                        // 30 s po posledním čtení se čip ignoruje
   cfg.tagLostMs = 1000;                        // průchod skončil po 1 s bez čtení
+  cfg.syncRole = TimeSync::SLAVE;              // po zapnutí se synchronizuje se startem
 
   cfg.wifiSsid     = WIFI_SSID;
   cfg.wifiPassword = WIFI_PASSWORD;

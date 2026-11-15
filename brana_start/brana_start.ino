@@ -5,6 +5,9 @@
 // ochranného okna (např. se před startem vrátí), uloží se jen poslední
 // průchod. Průchod se uloží a odešle až po uplynutí okna bez dalšího čtení.
 //
+// Synchronizace času: HLAVNÍ brána. Její hodiny jsou referenční, cílová
+// brána se s nimi po zapnutí jednou synchronizuje přes ESP-NOW.
+//
 // Zapojení:  R200 TX -> GPIO20 (RX ESP32)
 //            R200 RX <- GPIO21 (TX ESP32)
 //            GND společná
@@ -31,6 +34,7 @@ void setup() {
   cfg.mode     = PassageTracker::KEEP_LAST;    // platí nejnovější průchod
   cfg.windowMs = 10000;                        // průchody bližší než 10 s se sloučí
   cfg.tagLostMs = 1000;                        // průchod skončil po 1 s bez čtení
+  cfg.syncRole = TimeSync::MASTER;             // čas startu je referenční pro obě brány
 
   cfg.wifiSsid     = WIFI_SSID;
   cfg.wifiPassword = WIFI_PASSWORD;

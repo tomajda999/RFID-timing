@@ -4,6 +4,7 @@
 #include "WifiConn.h"
 #include "FlashStore.h"
 #include "ServerClient.h"
+#include "TimeSync.h"
 
 // Společný program brány – dříve R200_reader.ino. Nastavení dodává sketch
 // (brana_start / brana_cil) přes GateConfig.
@@ -63,7 +64,15 @@ static void onTag(const R200::Tag &tag) {
 }
 
 // Volá tracker, když je průchod dokončen – uloží ho do fronty
-static void onPassage(const Passage &p) {
+static void onPassage(const Passage &src) {
+  // časy z místních hodin brány převést na společný čas bran (po synchronizaci)
+  Passage p = src;
+  if (timeSync.synced()) {
+    p.timeMs  = timeSync.toSyncedMs(p.timeMs);
+    p.firstMs = timeSync.toSyncedMs(p.firstMs);
+    p.lastMs  = timeSync.toSyncedMs(p.lastMs);
+    p.syncId  = timeSync.syncId();
+  }
   uint32_t seq = passageLog.push(p);
 
   char id[PASSAGE_EPC_MAX + 1], t[16];
@@ -114,10 +123,12 @@ static void processServerQueue() {
 
   // JSON se skládá z kopií záznamů – fronta mezitím není zamčená
   size_t len = 0;
-  uint32_t sentMs = millis();
+  uint32_t localMs = millis();
   body[len++] = '[';
   for (uint8_t i = 0; i < count; i++) {
     if (i) body[len++] = ',';
+    // sent_ms musí být ve stejné časové základně jako časy průchodu
+    uint32_t sentMs = batch[i].syncId ? timeSync.toSyncedMs(localMs) : localMs;
     size_t n = passageToJson(batch[i], cfg.gateId, sessionId, sentMs,
                              body + len, sizeof(body) - len - 2);
     if (!n) {             // nevešlo se (nemělo by nastat) – poslat jen to, co je hotové
@@ -219,7 +230,8 @@ static void configureReader() {
 }
 
 // Jednoduché příkazy ze sériové linky (Serial Monitor, konec řádku "Newline"):
-//   info  – velikost souboru a obsazení flash
+//   info  – stav brány, synchronizace, flash a odesílání
+//   sync  – (podřízená brána) znovu synchronizovat čas
 //   dump  – vypíše všechny uložené průchody (CSV)
 //   clear – smaže všechny uložené průchody
 static void processSerialCommands() {
@@ -242,6 +254,7 @@ static void processSerialCommands() {
                     tracker.mode() == PassageTracker::KEEP_LAST ? "nejnovější" : "nejstarší",
                     (unsigned long)(tracker.windowMs() / 1000), tracker.activeCount(),
                     tracker.heldCount());
+      timeSync.printStatus(Serial);
       Serial.printf("Flash: %s  %u B, obsazeno %u / %u B, průchodů v této relaci %lu\n",
                     PASSAGES_FILE, (unsigned)flash.fileSize(), (unsigned)flash.usedBytes(),
                     (unsigned)flash.totalBytes(), (unsigned long)passageLog.total());
@@ -257,6 +270,9 @@ static void processSerialCommands() {
                       (unsigned)uxTaskGetStackHighWaterMark(netTask),
                       (unsigned long)NET_TASK_STACK);
       }
+    } else if (strcmp(cmd, "sync") == 0) {
+      if (cfg.syncRole == TimeSync::SLAVE) timeSync.start();
+      else Serial.println("Sync: příkaz \"sync\" je jen pro podřízenou bránu");
     } else if (strcmp(cmd, "dump") == 0) {
       // výpis velkého souboru trvá – čtení po dobu výpisu zastavíme,
       // aby nepřetekl buffer UARTu čtečky
@@ -268,7 +284,7 @@ static void processSerialCommands() {
     } else if (strcmp(cmd, "clear") == 0) {
       Serial.println(flash.clear() ? "Flash: průchody smazány" : "Flash: mazání selhalo");
     } else {
-      Serial.printf("Neznámý příkaz \"%s\" (info / dump / clear)\n", cmd);
+      Serial.printf("Neznámý příkaz \"%s\" (info / sync / dump / clear)\n", cmd);
     }
   }
 }
@@ -289,6 +305,7 @@ void gateSetup(const GateConfig &config) {
 
   flash.begin(PASSAGES_FILE, PASSAGE_CSV_HEADER);
   wifi.begin(cfg.wifiSsid, cfg.wifiPassword, cfg.hostname);  // připojuje se na pozadí
+  timeSync.begin(cfg.syncRole, sessionId);         // ESP-NOW potřebuje spuštěné Wi-Fi
   server.begin(cfg.serverUrl, cfg.serverApiKey);
   Serial.printf("Server: %s\n", server.enabled() ? cfg.serverUrl : "vypnuto (SERVER_URL v secrets.h)");
 
@@ -326,6 +343,7 @@ void gateLoop() {
   }
 
   wifi.loop();
+  timeSync.loop();
   tracker.update(millis());
   processFlashQueue();   // odesílání na server běží v networkTask()
   processSerialCommands();
