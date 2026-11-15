@@ -1,69 +1,43 @@
-// Časomíra – čtení UHF štítků závodníků čtečkou R200 na ESP32-C3
-// pomocí opakované inventury (multi poll, příkaz 0x27)
-//
-// Zapojení:  R200 TX -> GPIO20 (RX ESP32)
-//            R200 RX <- GPIO21 (TX ESP32)
-//            GND společná
-//
-// Arduino IDE: Tools -> USB CDC On Boot -> Enabled
-// (GPIO20/21 jsou na C3 výchozí piny UART0, Serial proto musí jít přes USB)
-
-#include "R200.h"
+#include "GateApp.h"
 #include "Passage.h"
-#include "PassageTracker.h"
 #include "PassageLog.h"
 #include "WifiConn.h"
 #include "FlashStore.h"
 #include "ServerClient.h"
-#include "secrets.h"   // WIFI_SSID, WIFI_PASSWORD, SERVER_URL – vytvoř podle secrets.example.h
 
-#ifndef SERVER_URL       // starší secrets.h bez serveru -> odesílání vypnuto
-#define SERVER_URL     ""
-#endif
-#ifndef SERVER_API_KEY
-#define SERVER_API_KEY ""
-#endif
+// Společný program brány – dříve R200_reader.ino. Nastavení dodává sketch
+// (brana_start / brana_cil) přes GateConfig.
 
-#define R200_RX_PIN   20
-#define R200_TX_PIN   21
-#define R200_BAUD     115200
+static const uint16_t MULTI_POLL_COUNT  = 65535;  // počet inventur v jednom běhu (max)
+static const uint32_t READER_IDLE_MS    = 2000;   // čtečka tak dlouho mlčí -> spustit multi poll znovu
+static const char PASSAGES_FILE[] = "/passages.csv";  // soubor s průchody ve flash
+static const uint32_t FLASH_RETRY_MS = 5000;      // po chybě zápisu do flash zkusit znovu za
+static const uint32_t SERVER_RETRY_MS = 5000;     // po chybě odeslání na server zkusit znovu za
+static const uint8_t  SERVER_BATCH = 10;          // max. průchodů v jednom HTTP požadavku
+static const uint32_t NET_TASK_STACK = 8192;      // velikost zásobníku síťové úlohy v bajtech
+static const uint32_t NET_TASK_PERIOD_MS = 50;    // jak často síťová úloha kontroluje frontu
 
-const uint8_t  READER_REGION     = R200::REGION_EUROPE;  // EU pásmo 865–868 MHz
-const uint16_t READER_POWER_CDBM = 2600;   // vysílací výkon v setinách dBm (2600 = 26 dBm)
+static GateConfig cfg;   // kopie nastavení ze sketche
 
-const uint16_t MULTI_POLL_COUNT  = 65535;  // počet inventur v jednom běhu (max)
-const uint32_t READER_IDLE_MS    = 2000;   // čtečka tak dlouho mlčí -> spustit multi poll znovu
-const uint32_t TAG_LOST_MS       = 1000;   // po jaké době bez čtení je průchod dokončen
-const uint32_t LOCKOUT_MS        = 30000;  // jak dlouho po průchodu se štítek ignoruje
+static R200           reader(Serial1);
+static PassageTracker tracker;
+static PassageLog     passageLog;
+static WifiConn       wifi;
+static FlashStore     flash;
+static ServerClient   server;
 
-const char GATE_ID[] = "FINISH";           // ID brány v ukládaných datech ("START" / "FINISH")
-const char HOSTNAME[] = "casomira-finish"; // jméno ESP32 v síti
-const char PASSAGES_FILE[] = "/passages.csv";  // soubor s průchody ve flash
-const uint32_t FLASH_RETRY_MS = 5000;      // po chybě zápisu do flash zkusit znovu za
-const uint32_t SERVER_RETRY_MS = 5000;     // po chybě odeslání na server zkusit znovu za
-const uint8_t  SERVER_BATCH = 10;          // max. průchodů v jednom HTTP požadavku
-const uint32_t NET_TASK_STACK = 8192;      // velikost zásobníku síťové úlohy v bajtech
-const uint32_t NET_TASK_PERIOD_MS = 50;    // jak často síťová úloha kontroluje frontu
-
-R200           reader(Serial1);
-PassageTracker tracker(TAG_LOST_MS, LOCKOUT_MS);
-PassageLog     passageLog;
-WifiConn       wifi;
-FlashStore     flash;
-ServerClient   server;
-
-uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
-uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
-uint32_t foreignReads = 0; // počet čtení cizích štítků (mimo UNI000–UNI999)
-uint32_t lastFlashFail = 0;
-bool     flashFailed = false;
-uint32_t lastServerFail = 0;   // používá jen síťová úloha
-bool     serverFailed = false;  // používá jen síťová úloha
-TaskHandle_t netTask = nullptr;
+static uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
+static uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
+static uint32_t foreignReads = 0; // počet čtení cizích štítků (mimo UNI000–UNI999)
+static uint32_t lastFlashFail = 0;
+static bool     flashFailed = false;
+static uint32_t lastServerFail = 0;   // používá jen síťová úloha
+static bool     serverFailed = false;  // používá jen síťová úloha
+static TaskHandle_t netTask = nullptr;
 
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
-void onTag(const R200::Tag &tag) {
+static void onTag(const R200::Tag &tag) {
   // jen štítky závodníků (UNI000–UNI999); ostatní se zahodí hned tady,
   // takže nezabírají tabulku štítků a neukládají se do flash ani na server
   if (!isRunnerEpc(tag.epc, tag.epcLen)) {
@@ -73,37 +47,42 @@ void onTag(const R200::Tag &tag) {
 
   PassageTracker::ReadResult r = tracker.onRead(tag);
 
-  if (r == PassageTracker::READ_NEW) {
+  if (r == PassageTracker::READ_NEW || r == PassageTracker::READ_REPEAT) {
     char t[16], id[R200::MAX_EPC_LEN + 1];
     formatTimeMs(tag.timestampMs, t, sizeof(t));
     R200::epcToAscii(tag, id, sizeof(id));
-    Serial.printf("[%s] Štítek v poli: ID=\"%s\"  RSSI=%d dBm\n", t, id, tag.rssi);
+    if (r == PassageTracker::READ_NEW) {
+      Serial.printf("[%s] Štítek v poli: ID=\"%s\"  RSSI=%d dBm\n", t, id, tag.rssi);
+    } else {
+      Serial.printf("[%s] Štítek znovu v poli: ID=\"%s\" – platit bude tento novější průchod\n",
+                    t, id);
+    }
   } else if (r == PassageTracker::READ_TABLE_FULL) {
     Serial.println("VAROVÁNÍ: tabulka štítků je plná, čtení ztraceno");
   }
 }
 
 // Volá tracker, když je průchod dokončen – uloží ho do fronty
-void onPassage(const Passage &p) {
+static void onPassage(const Passage &p) {
   uint32_t seq = passageLog.push(p);
 
   char id[PASSAGE_EPC_MAX + 1], t[16];
   passageIdText(p, id, sizeof(id));
   formatTimeMs(p.timeMs, t, sizeof(t));
-  Serial.printf(">>> PRŮCHOD #%lu: ID=\"%s\"  čas=%s  RSSI max=%d dBm  (%u čtení)\n",
-                (unsigned long)seq, id, t, p.peakRssi, p.readCount);
+  Serial.printf(">>> %s #%lu: ID=\"%s\"  čas=%s  RSSI max=%d dBm  (%u čtení)\n",
+                cfg.gateId, (unsigned long)seq, id, t, p.peakRssi, p.readCount);
 }
 
 // Zapíše nové průchody z fronty do souboru v interní flash.
 // Záznam se potvrdí (ack) až po úspěšném zápisu. Když zápis selže
 // (např. plná flash), záznamy zůstanou ve frontě a zkusí se za FLASH_RETRY_MS.
-void processFlashQueue() {
+static void processFlashQueue() {
   if (flashFailed && millis() - lastFlashFail < FLASH_RETRY_MS) return;
 
   Passage p;
   char line[200];
   while (passageLog.peek(PassageLog::FLASH, p)) {
-    bool ok = passageToCsv(p, GATE_ID, sessionId, line, sizeof(line)) &&
+    bool ok = passageToCsv(p, cfg.gateId, sessionId, line, sizeof(line)) &&
               flash.append(line);
     if (!ok) {
       flashFailed = true;
@@ -123,7 +102,7 @@ void processFlashQueue() {
 // pole. Běží v síťové úloze (networkTask), ne v loop(). Záznamy se potvrdí (ack) až po odpovědi 200, jinak zůstanou ve
 // frontě a zkusí se znovu za SERVER_RETRY_MS. Duplicitní odeslání nevadí,
 // server je podle (gate, session, seq) pozná a přeskočí.
-void processServerQueue() {
+static void processServerQueue() {
   if (!server.enabled() || !wifi.connected()) return;
   if (serverFailed && millis() - lastServerFail < SERVER_RETRY_MS) return;
   if (passageLog.pending(PassageLog::SERVER) == 0) return;
@@ -139,7 +118,7 @@ void processServerQueue() {
   body[len++] = '[';
   for (uint8_t i = 0; i < count; i++) {
     if (i) body[len++] = ',';
-    size_t n = passageToJson(batch[i], GATE_ID, sessionId, sentMs,
+    size_t n = passageToJson(batch[i], cfg.gateId, sessionId, sentMs,
                              body + len, sizeof(body) - len - 2);
     if (!n) {             // nevešlo se (nemělo by nastat) – poslat jen to, co je hotové
       if (i) len--;       // odebrat čárku
@@ -180,14 +159,14 @@ void processServerQueue() {
 // zatímco tato úloha čeká na síť, plánovač mezitím spouští loop().
 // S loop() sdílí jen frontu passageLog (chráněnou zámkem) a objekt wifi
 // (jen čtení stavu).
-void networkTask(void *) {
+static void networkTask(void *) {
   for (;;) {
     processServerQueue();
     vTaskDelay(pdMS_TO_TICKS(NET_TASK_PERIOD_MS));
   }
 }
 
-void startNetworkTask() {
+static void startNetworkTask() {
   if (!server.enabled()) return;
   // priorita 1 = stejná jako loop(); úlohy se střídají a síťová úloha
   // většinu času stejně jen čeká na síť nebo spí ve vTaskDelay()
@@ -195,13 +174,13 @@ void startNetworkTask() {
 }
 
 // Čeká zadaný čas a mezitím zpracovává data od čtečky
-void waitAndProcess(uint32_t ms) {
+static void waitAndProcess(uint32_t ms) {
   uint32_t t = millis();
   while (millis() - t < ms) reader.loop();
 }
 
 // Zastaví případnou běžící inventuru a spustí novou
-void restartMultiPoll() {
+static void restartMultiPoll() {
   reader.stopMultiPoll();
   waitAndProcess(50);
   reader.startMultiPoll(MULTI_POLL_COUNT);
@@ -211,19 +190,19 @@ void restartMultiPoll() {
 
 // Nastaví region a vysílací výkon a zpětně je přečte pro kontrolu.
 // Volá se, když čtečka nečte (před spuštěním multi pollu).
-void configureReader() {
-  reader.setRegion(READER_REGION);
+static void configureReader() {
+  reader.setRegion(cfg.region);
   waitAndProcess(100);
   reader.requestRegion();
   waitAndProcess(100);
   Serial.printf("Region: %s", R200::regionName(reader.region()));
-  if (reader.region() != READER_REGION) {
+  if (reader.region() != cfg.region) {
     Serial.printf("  (CHYBA – požadováno %s, kód chyby 0x%02X)",
-                  R200::regionName(READER_REGION), reader.lastError());
+                  R200::regionName(cfg.region), reader.lastError());
   }
   Serial.println();
 
-  reader.setPower(READER_POWER_CDBM);
+  reader.setPower(cfg.powerCentiDbm);
   waitAndProcess(100);
   reader.requestPower();
   waitAndProcess(100);
@@ -232,9 +211,9 @@ void configureReader() {
   } else {
     Serial.printf("Výkon: %.2f dBm", reader.powerCentiDbm() / 100.0);
   }
-  if (reader.powerCentiDbm() != READER_POWER_CDBM) {
+  if (reader.powerCentiDbm() != cfg.powerCentiDbm) {
     Serial.printf("  (CHYBA – požadováno %.2f dBm, kód chyby 0x%02X)",
-                  READER_POWER_CDBM / 100.0, reader.lastError());
+                  cfg.powerCentiDbm / 100.0, reader.lastError());
   }
   Serial.println();
 }
@@ -243,7 +222,7 @@ void configureReader() {
 //   info  – velikost souboru a obsazení flash
 //   dump  – vypíše všechny uložené průchody (CSV)
 //   clear – smaže všechny uložené průchody
-void processSerialCommands() {
+static void processSerialCommands() {
   static char cmd[16];
   static uint8_t len = 0;
 
@@ -258,6 +237,11 @@ void processSerialCommands() {
     len = 0;
 
     if (strcmp(cmd, "info") == 0) {
+      Serial.printf("Brána %s: platí %s průchod, ochranné okno %lu s, v poli %u, čeká na okno %u\n",
+                    cfg.gateId,
+                    tracker.mode() == PassageTracker::KEEP_LAST ? "nejnovější" : "nejstarší",
+                    (unsigned long)(tracker.windowMs() / 1000), tracker.activeCount(),
+                    tracker.heldCount());
       Serial.printf("Flash: %s  %u B, obsazeno %u / %u B, průchodů v této relaci %lu\n",
                     PASSAGES_FILE, (unsigned)flash.fileSize(), (unsigned)flash.usedBytes(),
                     (unsigned)flash.totalBytes(), (unsigned long)passageLog.total());
@@ -289,20 +273,26 @@ void processSerialCommands() {
   }
 }
 
-void setup() {
+void gateSetup(const GateConfig &config) {
+  cfg = config;
+
   Serial.begin(115200);
   delay(1000);
-  Serial.println("R200 + ESP32-C3 (multi poll)");
+  Serial.printf("Časomíra – brána %s (R200 + ESP32-C3)\n", cfg.gateId);
 
   sessionId = esp_random();
-  Serial.printf("Brána: %s  relace: %08lX\n", GATE_ID, (unsigned long)sessionId);
+  Serial.printf("Brána: %s  relace: %08lX\n", cfg.gateId, (unsigned long)sessionId);
+  Serial.printf("Platí %s průchod, ochranné okno %lu s\n",
+                cfg.mode == PassageTracker::KEEP_LAST ? "NEJNOVĚJŠÍ" : "NEJSTARŠÍ",
+                (unsigned long)(cfg.windowMs / 1000));
+  tracker.configure(cfg.mode, cfg.tagLostMs, cfg.windowMs);
 
   flash.begin(PASSAGES_FILE, PASSAGE_CSV_HEADER);
-  wifi.begin(WIFI_SSID, WIFI_PASSWORD, HOSTNAME);  // připojuje se na pozadí
-  server.begin(SERVER_URL, SERVER_API_KEY);
-  Serial.printf("Server: %s\n", server.enabled() ? SERVER_URL : "vypnuto (SERVER_URL v secrets.h)");
+  wifi.begin(cfg.wifiSsid, cfg.wifiPassword, cfg.hostname);  // připojuje se na pozadí
+  server.begin(cfg.serverUrl, cfg.serverApiKey);
+  Serial.printf("Server: %s\n", server.enabled() ? cfg.serverUrl : "vypnuto (SERVER_URL v secrets.h)");
 
-  reader.begin(R200_BAUD, R200_RX_PIN, R200_TX_PIN);
+  reader.begin(cfg.baud, cfg.rxPin, cfg.txPin);
   reader.onTag(onTag);
   tracker.onPassage(onPassage);
 
@@ -325,7 +315,7 @@ void setup() {
   startNetworkTask();
 }
 
-void loop() {
+void gateLoop() {
   reader.loop();
 
   // multi poll po MULTI_POLL_COUNT inventurách sám skončí – když čtečka

@@ -39,7 +39,7 @@ Skript na konci vypíše adresu webového rozhraní a řádek pro `secrets.h`:
 Server běží.
 Webové rozhraní:
   http://192.168.1.50:8000
-Do R200_reader/secrets.h zapiš:
+Do brana_start/secrets.h a brana_cil/secrets.h zapiš:
   #define SERVER_URL "http://192.168.1.50:8000/api/passages"
 ```
 
