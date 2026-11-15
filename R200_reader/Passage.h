@@ -46,5 +46,11 @@ size_t passageToJson(const Passage &p, const char *gateId, uint32_t sessionId,
 // JSON (čárka, uvozovky, zpětné lomítko), nahradí '_'.
 void passageIdText(const Passage &p, char *out, size_t outLen);
 
+// Ověří, že EPC patří závodníkovi: ID (posledních 6 bajtů EPC) má tvar
+// UNI000 až UNI999 – předpona RUNNER_ID_PREFIX a za ní 3 číslice.
+// Úvodní bajty EPC (před ID) se nekontrolují.
+static const char RUNNER_ID_PREFIX[] = "UNI";
+bool isRunnerEpc(const uint8_t *epc, uint8_t len);
+
 // Převede ms od startu ESP32 na text "hh:mm:ss.mmm"
 void formatTimeMs(uint32_t ms, char *out, size_t outLen);
