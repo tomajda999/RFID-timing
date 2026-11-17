@@ -19,9 +19,17 @@ def passage(gate="FINISH", seq=1, rid="UNI004", time_ms=10000, sent_ms=None, ses
     return p
 
 
+ADMIN_PASSWORD = "admin-heslo"
+
+
+def login(c):
+    r = c.post("/api/admin/login", json={"password": ADMIN_PASSWORD})
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def client(tmp_path):
-    app = create_app(db_path=str(tmp_path / "test.db"), api_key="")
+    app = create_app(db_path=str(tmp_path / "test.db"), api_key="", admin_password=ADMIN_PASSWORD)
     with TestClient(app) as c:
         yield c
 
@@ -103,7 +111,11 @@ def test_runners_and_results(client):
         passage(seq=2, rid="UNI001", time_ms=50000, sent_ms=50000),
         passage(seq=3, rid="UNI009", time_ms=50000, sent_ms=50000),   # bez startu
     ])
-    client.put("/api/runners/UNI002", json={"name": "Jana Nováková", "category": "Ž"})
+    login(client)
+    race_id = client.get("/api/status").json()["active_race"]["id"]
+    r = client.put(f"/api/admin/races/{race_id}/runners/UNI002",
+                   json={"name": "Jana Nováková", "category": "Ž"})
+    assert r.status_code == 200
 
     res = client.get("/api/results").json()
     by_id = {r["runner_id"]: r for r in res}

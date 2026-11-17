@@ -33,12 +33,16 @@ Když je repozitář soukromý, `git clone` se zeptá na jméno a heslo – mís
 hesla zadej GitHub *personal access token*. Případně zkopíruj složku
 z počítače: `scp -r RFID-timing uzivatel@casomira.local:`.
 
-Skript na konci vypíše adresu webového rozhraní a řádek pro `secrets.h`:
+Skript na konci vypíše adresu webového rozhraní, adresu a heslo administrace
+(vygeneruje se při první instalaci, je v `/etc/casomira.env`) a řádek pro `secrets.h`:
 
 ```
 Server běží.
 Webové rozhraní:
   http://192.168.1.50:8000
+Administrace: http://192.168.1.50:8000/admin
+  heslo: Xq3v…   (uloženo v /etc/casomira.env, změna: sudo nano /etc/casomira.env)
+
 Do brana_start/secrets.h a brana_cil/secrets.h zapiš:
   #define SERVER_URL "http://192.168.1.50:8000/api/passages"
 ```
@@ -95,12 +99,15 @@ z posledního vypnutí. Server z hodin počítá skutečný čas průchodu, prot
 | stav | `systemctl status casomira` |
 | log (živě) | `journalctl -u casomira -f` |
 | restart | `sudo systemctl restart casomira` |
-| nastavení (API klíč, port) | `sudo nano /etc/casomira.env` a restart |
+| nastavení (API klíč, heslo administrace, port) | `sudo nano /etc/casomira.env` a restart |
 | aktualizace | `cd rfid-timing && git pull && sudo bash server/deploy/install.sh` |
 | záloha databáze | `sudo sqlite3 /var/lib/casomira/casomira.db ".backup /home/$USER/zaloha.db"` |
 | stažení zálohy do PC | `scp uzivatel@casomira.local:zaloha.db .` |
 
-Aktualizace databázi nemaže. Novou prázdnou databázi pro další závod:
+Aktualizace databázi nemaže (starší databáze se při startu automaticky převede
+– dosavadní průjezdy a závodníci přejdou do „Závodu 1“). Další závod se zakládá
+v administraci (záložka Závody → Aktivovat), nová databáze není potřeba.
+Úplně prázdná databáze:
 ```bash
 sudo systemctl stop casomira
 sudo mv /var/lib/casomira/casomira.db /var/lib/casomira/zavod-$(date +%F).db
