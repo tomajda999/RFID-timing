@@ -39,6 +39,10 @@ def active(c):
 
 def test_admin_requires_login(client):
     assert client.get("/api/admin/me").status_code == 401
+    assert client.get("/api/passages").status_code == 401        # průjezdy nejsou veřejné
+    assert client.get("/api/admin/passages").status_code == 401
+    assert client.post("/api/passages", json=passage()).status_code == 200   # brány posílat můžou
+    assert client.get("/api/results").status_code == 200         # výsledky veřejné jsou
     assert client.post("/api/admin/races", json={"name": "X"}).status_code == 401
     assert client.post("/api/admin/passages/delete", json={"ids": [1]}).status_code == 401
 
@@ -242,6 +246,7 @@ def test_migrate_previous_version(tmp_path):
     """)
     conn.close()
     with TestClient(create_app(db_path=str(path), api_key="", admin_password=PW)) as c:
+        c.post("/api/admin/login", json={"password": PW})
         rows = c.get("/api/passages").json()
         assert len(rows) == 1 and rows[0]["name"] == "Jan Novák"
         races = c.get("/api/races").json()

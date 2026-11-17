@@ -31,6 +31,7 @@ def login(c):
 def client(tmp_path):
     app = create_app(db_path=str(tmp_path / "test.db"), api_key="", admin_password=ADMIN_PASSWORD)
     with TestClient(app) as c:
+        login(c)          # seznam průjezdů je jen pro administrátora
         yield c
 
 
@@ -73,7 +74,8 @@ def test_api_key(tmp_path):
         assert c.post("/api/passages", json=passage()).status_code == 401
         r = c.post("/api/passages", json=passage(), headers={"X-Api-Key": "tajne"})
         assert r.status_code == 200
-        assert c.get("/api/passages").status_code == 200  # čtení bez klíče
+        # API klíč bran se pro čtení nepoužívá; průjezdy čte jen přihlášený administrátor
+        assert c.get("/api/passages").status_code == 401
 
 
 def test_time_estimate(client):
@@ -191,8 +193,9 @@ def test_migrate_old_database(tmp_path):
           rssi_max, reads, received_at) VALUES ('FINISH','A1',1,'UNI001','00',1,1,1,-50,1,0);
     """)
     conn.close()
-    app = create_app(db_path=str(path), api_key="")
+    app = create_app(db_path=str(path), api_key="", admin_password=ADMIN_PASSWORD)
     with TestClient(app) as c:
+        login(c)
         assert len(c.get("/api/passages").json()) == 1
         assert c.post("/api/passages", json=dict(passage(seq=2), sync="AB")).status_code == 200
         assert c.get("/api/passages").json()[1]["sync"] == "AB"
