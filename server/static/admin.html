@@ -12,6 +12,18 @@
   .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   label.field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
   label.field input { color: var(--text); }
+  .race { margin-bottom: 10px; overflow: visible; }
+  .race-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; flex-wrap: wrap; }
+  .race-head .toggle { border: 0; background: none; color: var(--text); font: inherit; cursor: pointer;
+                       display: flex; align-items: center; gap: 8px; padding: 0; text-align: left; }
+  .race-head .arrow { width: 14px; color: var(--muted); }
+  .race-head .meta { color: var(--muted); font-size: 13px; }
+  .race-head .spacer { flex: 1; }
+  .race-body { border-top: 1px solid var(--line); padding: 4px 0 8px; overflow-x: auto; }
+  .race-body table { margin-bottom: 4px; }
+  .race-body td:first-child, .race-body th:first-child { padding-left: 34px; }
+  .secform { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; padding: 8px 12px 4px 34px; margin: 0; }
+  .addsec { margin: 4px 12px 0 34px; }
   input[type=number] { width: 80px; }
   .gatein { width: 110px; }
 </style>
@@ -33,10 +45,9 @@
 <div id="app" hidden>
 <header>
   <h1>Administrace</h1>
-  <select id="raceSel" aria-label="Závod"></select>
+  <select id="raceSel" aria-label="Závod" hidden></select>
   <nav>
     <button data-tab="races" class="active">Závody</button>
-    <button data-tab="sections">Sekce</button>
     <button data-tab="passages">Průjezdy</button>
     <button data-tab="runners">Závodníci</button>
   </nav>
@@ -47,7 +58,7 @@
 <main>
   <div class="msg" id="msg"></div>
 
-  <!-- ===================== ZÁVODY -->
+  <!-- ===================== ZÁVODY A JEJICH SEKCE -->
   <section id="races" class="active">
     <form id="raceForm">
       <input id="raceName" placeholder="Název závodu" maxlength="100" required>
@@ -56,37 +67,13 @@
       <button class="btn" id="raceSave">Přidat závod</button>
       <button type="button" class="btn secondary" id="raceCancel" hidden>Zrušit úpravu</button>
     </form>
-    <div class="card"><table>
-      <thead><tr><th>Závod</th><th>Datum</th><th class="num">Průjezdy</th><th class="num">Sekce</th><th></th><th></th></tr></thead>
-      <tbody id="raceBody"></tbody>
-    </table></div>
-    <p class="muted" style="font-size:13px">Nové průjezdy z bran se ukládají do <b>aktivního</b> závodu.
-      Před každým závodem ho přepni tlačítkem „Aktivovat“.</p>
-  </section>
-
-  <!-- ===================== SEKCE -->
-  <section id="sections">
-    <form id="secForm">
-      <label class="field">Název<input id="secName" maxlength="100" required placeholder="např. Etapa 1"></label>
-      <label class="field">Pořadí<input id="secPos" type="number" min="0" value="1"></label>
-      <label class="field">Brána startu<input id="secStart" class="gatein" value="START" required pattern="[A-Za-z0-9_\-]{1,16}"></label>
-      <label class="field">Brána cíle<input id="secFinish" class="gatein" value="FINISH" required pattern="[A-Za-z0-9_\-]{1,16}"></label>
-      <label class="field">Platí od (volitelné)<input id="secFrom" type="datetime-local" step="1"></label>
-      <label class="field">Platí do (volitelné)<input id="secTo" type="datetime-local" step="1"></label>
-      <div style="display:flex;gap:8px;align-items:flex-end">
-        <button class="btn" id="secSave">Přidat sekci</button>
-        <button type="button" class="btn secondary" id="secCancel" hidden>Zrušit úpravu</button>
-      </div>
-    </form>
-    <div class="card"><table>
-      <thead><tr><th class="num">#</th><th>Sekce</th><th>Start → cíl</th><th>Platí od</th><th>Platí do</th><th></th></tr></thead>
-      <tbody id="secBody"></tbody>
-    </table><div class="empty" id="secEmpty">Závod nemá sekce – měří se jeden úsek START → FINISH</div></div>
-    <p class="muted" style="font-size:13px">Průjezd patří do sekce, když prošel její branou startu / cíle
-      a jeho čas je v okně „platí od – do“. Okno odliší sekce se stejnými branami (jedna dvojice bran
-      přenášená mezi etapami). Jiné brány = v jejich sketchi jiné <code>cfg.gateId</code> (např. START2).
-      Se stejnou branou pro start i cíl se měří okruh (1. průjezd = start, 2. = cíl).
-      Celkový čas = součet všech sekcí.</p>
+    <div id="raceList"></div>
+    <p class="muted" style="font-size:13px">Nové průjezdy z bran se ukládají do <b>aktivního</b> závodu –
+      před každým závodem ho přepni tlačítkem „Aktivovat“.<br>
+      <b>Sekce</b> jsou měřené úseky závodu: průjezd patří do sekce, když prošel její branou startu / cíle
+      a jeho čas je v okně „platí od – do“ (okno odliší etapy se stejnými branami). Jiné brány = ve sketchi
+      jiné <code>cfg.gateId</code> (např. START2). Stejná brána pro start i cíl = okruh. Celkový čas = součet
+      sekcí; závod bez sekcí měří jeden úsek START → FINISH.</p>
   </section>
 
   <!-- ===================== PRŮJEZDY -->
@@ -138,7 +125,7 @@
 <script src="/static/common.js"></script>
 <script>
 let tab = "races", raceId = null, races = [];
-let editRace = null, editSection = null;
+let editRace = null;
 
 function show(text, ok = true) {
   const m = $("msg");
@@ -185,6 +172,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   tab = b.dataset.tab;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === tab));
+  $("raceSel").hidden = tab === "races";
   load();
 });
 $("raceSel").onchange = () => { raceId = Number($("raceSel").value); load(); };
@@ -198,40 +186,118 @@ async function loadRaces() {
 async function load() {
   await call(async () => {
     await loadRaces();
-    if (tab === "races") renderRaces();
-    if (tab === "sections") await loadSections();
+    if (tab === "races") await renderRaces();
     if (tab === "passages") await loadPassages();
     if (tab === "runners") await loadRunners();
   });
 }
 
-// ---------------------------------------------------------- závody
-function renderRaces() {
-  $("raceBody").innerHTML = races.map(r => `<tr>
-    <td><b>${esc(r.name)}</b>${r.note ? '<br><span class="muted">' + esc(r.note) + "</span>" : ""}</td>
-    <td>${esc(r.date)}</td><td class="num">${r.passages}</td><td class="num">${r.sections}</td>
-    <td>${r.active ? '<span class="badge">aktivní</span>' : `<button class="btn small" data-act="activate" data-id="${r.id}">Aktivovat</button>`}</td>
-    <td class="row-actions">
-      <button class="btn small secondary" data-act="edit" data-id="${r.id}">Upravit</button>
-      <button class="btn small secondary" data-act="clear" data-id="${r.id}">Vymazat průjezdy</button>
-      <button class="btn small danger" data-act="delete" data-id="${r.id}">Smazat</button>
-    </td></tr>`).join("");
+// ---------------------------------------------------------- závody a jejich sekce
+const toLocalInput = (ms) => {
+  if (ms == null) return "";
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 19);
+};
+const fromLocalInput = (v) => v ? new Date(v).getTime() : null;
+const fmtDate = (ms) => ms == null ? '<span class="muted">–</span>'
+  : new Date(ms).toLocaleString("cs-CZ", {hour12: false});
+
+let expanded = null;          // Set id rozbalených závodů (výchozí: aktivní)
+const sectionsOf = {};        // race_id -> [sekce]
+let secEdit = null;           // {raceId, id} – rozpracovaný formulář sekce (id null = nová)
+
+async function renderRaces() {
+  if (expanded === null) expanded = new Set(races.filter(r => r.active).map(r => r.id));
+  await Promise.all([...expanded].filter(id => races.some(r => r.id === id))
+    .map(async id => sectionsOf[id] = await api(`/api/races/${id}/sections`)));
+  $("raceList").innerHTML = races.map(raceCard).join("") ||
+    '<div class="card empty">Žádné závody</div>';
 }
 
-$("raceBody").onclick = async (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  const id = Number(b.dataset.id), r = races.find(x => x.id === id);
-  if (b.dataset.act === "activate") {
+function raceCard(r) {
+  const open = expanded.has(r.id);
+  return `<div class="card race" data-race="${r.id}">
+    <div class="race-head">
+      <button class="toggle" data-act="toggle"><span class="arrow">${open ? "▼" : "▶"}</span>
+        <b>${esc(r.name)}</b></button>
+      <span class="meta">${esc(r.date)}${r.date ? " · " : ""}${r.sections} ${r.sections === 1 ? "sekce" : "sekcí"} · ${r.passages} průjezdů</span>
+      ${r.active ? '<span class="badge">aktivní</span>' : `<button class="btn small" data-act="activate">Aktivovat</button>`}
+      <span class="spacer"></span>
+      <span class="row-actions">
+        <button class="btn small secondary" data-act="edit">Upravit</button>
+        <button class="btn small secondary" data-act="clear">Vymazat průjezdy</button>
+        <button class="btn small danger" data-act="delete">Smazat</button>
+      </span>
+    </div>
+    ${r.note ? `<div class="meta muted" style="padding:0 12px 8px 34px;font-size:13px">${esc(r.note)}</div>` : ""}
+    ${open ? raceBody(r) : ""}
+  </div>`;
+}
+
+function raceBody(r) {
+  const secs = sectionsOf[r.id] || [];
+  const rows = secs.map(s => secEdit && secEdit.raceId === r.id && secEdit.id === s.id
+    ? `<tr><td colspan="6">${secForm(r.id, s)}</td></tr>`
+    : `<tr>
+        <td class="num">${s.position}.</td><td><b>${esc(s.name)}</b></td>
+        <td class="mono">${esc(s.start_gate)} → ${esc(s.finish_gate)}</td>
+        <td>${fmtDate(s.starts_at)}</td><td>${fmtDate(s.ends_at)}</td>
+        <td class="row-actions">
+          <button class="btn small secondary" data-act="sec-edit" data-sec="${s.id}">Upravit</button>
+          <button class="btn small danger" data-act="sec-delete" data-sec="${s.id}">Smazat</button>
+        </td></tr>`).join("");
+  const adding = secEdit && secEdit.raceId === r.id && secEdit.id === null;
+  return `<div class="race-body">
+    ${secs.length ? `<table>
+      <thead><tr><th>#</th><th>Sekce</th><th>Start → cíl</th><th>Platí od</th><th>Platí do</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table>`
+      : `<p class="muted" style="margin:8px 12px 8px 34px;font-size:13px">Bez sekcí – měří se jeden úsek START → FINISH.</p>`}
+    ${adding ? secForm(r.id, null)
+      : `<button class="btn small secondary addsec" data-act="sec-add">+ přidat sekci</button>`}
+  </div>`;
+}
+
+function secForm(raceId, s) {
+  const pos = s ? s.position : (sectionsOf[raceId] || []).length + 1;
+  return `<form class="secform" data-race="${raceId}">
+    <label class="field">Pořadí<input name="position" type="number" min="0" value="${pos}"></label>
+    <label class="field">Název<input name="name" maxlength="100" required value="${esc(s ? s.name : "")}" placeholder="např. Etapa 1"></label>
+    <label class="field">Brána startu<input name="start_gate" class="gatein" required pattern="[A-Za-z0-9_\-]{1,16}" value="${esc(s ? s.start_gate : "START")}"></label>
+    <label class="field">Brána cíle<input name="finish_gate" class="gatein" required pattern="[A-Za-z0-9_\-]{1,16}" value="${esc(s ? s.finish_gate : "FINISH")}"></label>
+    <label class="field">Platí od (volitelné)<input name="starts_at" type="datetime-local" step="1" value="${s ? toLocalInput(s.starts_at) : ""}"></label>
+    <label class="field">Platí do (volitelné)<input name="ends_at" type="datetime-local" step="1" value="${s ? toLocalInput(s.ends_at) : ""}"></label>
+    <button class="btn small">${s ? "Uložit" : "Přidat sekci"}</button>
+    <button type="button" class="btn small secondary" data-act="sec-cancel">Zrušit</button>
+  </form>`;
+}
+
+$("raceList").onclick = async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const card = b.closest(".race"), id = Number(card.dataset.race), r = races.find(x => x.id === id);
+  const act = b.dataset.act;
+  if (act === "toggle") {
+    expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+    return renderRaces();
+  }
+  if (act === "sec-add") { secEdit = {raceId: id, id: null}; return renderRaces(); }
+  if (act === "sec-edit") { secEdit = {raceId: id, id: Number(b.dataset.sec)}; return renderRaces(); }
+  if (act === "sec-cancel") { secEdit = null; return renderRaces(); }
+  if (act === "sec-delete") {
+    const s = sectionsOf[id].find(x => x.id === Number(b.dataset.sec));
+    if (!confirm(`Smazat sekci „${s.name}“? Průjezdy zůstanou.`)) return;
+    await call(() => api(`/api/admin/sections/${s.id}`, {method: "DELETE"}), "Sekce smazána");
+  } else if (act === "activate") {
     await call(() => api(`/api/admin/races/${id}/activate`, {method: "POST"}), `Aktivní závod: ${r.name}`);
-  } else if (b.dataset.act === "edit") {
+  } else if (act === "edit") {
     editRace = id;
     $("raceName").value = r.name; $("raceDate").value = r.date; $("raceNote").value = r.note;
     $("raceSave").textContent = "Uložit změny"; $("raceCancel").hidden = false;
+    $("raceName").focus();
     return;
-  } else if (b.dataset.act === "clear") {
+  } else if (act === "clear") {
     if (!confirm(`Smazat všech ${r.passages} průjezdů závodu „${r.name}“?\n(Půjdou obnovit v záložce Průjezdy.)`)) return;
     await call(() => api(`/api/admin/races/${id}/clear`, {method: "POST"}), x => `Smazáno ${x.deleted} průjezdů`);
-  } else if (b.dataset.act === "delete") {
+  } else if (act === "delete") {
     if (!confirm(`Smazat závod „${r.name}“ včetně sekcí a závodníků?`)) return;
     try {
       await api(`/api/admin/races/${id}`, {method: "DELETE"});
@@ -246,6 +312,21 @@ $("raceBody").onclick = async (e) => {
   load();
 };
 
+// uložení sekce (formulář je přímo v kartě závodu)
+$("raceList").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target, raceIdOfForm = Number(f.dataset.race), v = (n) => f.elements[n].value.trim();
+  const body = {
+    name: v("name"), position: Number(v("position")) || 0,
+    start_gate: v("start_gate").toUpperCase(), finish_gate: v("finish_gate").toUpperCase(),
+    starts_at: fromLocalInput(v("starts_at")), ends_at: fromLocalInput(v("ends_at")),
+  };
+  const r = secEdit && secEdit.id
+    ? await call(() => api(`/api/admin/sections/${secEdit.id}`, {method: "PUT", json: body}), "Sekce uložena")
+    : await call(() => api(`/api/admin/races/${raceIdOfForm}/sections`, {method: "POST", json: body}), "Sekce přidána");
+  if (r) { secEdit = null; load(); }
+};
+
 function resetRaceForm() {
   editRace = null; $("raceForm").reset();
   $("raceSave").textContent = "Přidat závod"; $("raceCancel").hidden = true;
@@ -257,66 +338,10 @@ $("raceForm").onsubmit = async (e) => {
   const r = editRace
     ? await call(() => api(`/api/admin/races/${editRace}`, {method: "PUT", json: body}), "Závod uložen")
     : await call(() => api("/api/admin/races", {method: "POST", json: body}), "Závod přidán");
-  if (r) { resetRaceForm(); load(); }
-};
-
-// ---------------------------------------------------------- sekce
-const toLocalInput = (ms) => {
-  if (ms == null) return "";
-  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
-  return d.toISOString().slice(0, 19);
-};
-const fromLocalInput = (v) => v ? new Date(v).getTime() : null;
-const fmtDate = (ms) => ms == null ? '<span class="muted">–</span>'
-  : new Date(ms).toLocaleString("cs-CZ", {hour12: false});
-let sections = [];
-
-async function loadSections() {
-  sections = await api(`/api/races/${raceId}/sections`);
-  $("secBody").innerHTML = sections.map(s => `<tr>
-    <td class="num">${s.position}</td><td><b>${esc(s.name)}</b></td>
-    <td class="mono">${esc(s.start_gate)} → ${esc(s.finish_gate)}</td>
-    <td>${fmtDate(s.starts_at)}</td><td>${fmtDate(s.ends_at)}</td>
-    <td class="row-actions">
-      <button class="btn small secondary" data-act="edit" data-id="${s.id}">Upravit</button>
-      <button class="btn small danger" data-act="delete" data-id="${s.id}">Smazat</button>
-    </td></tr>`).join("");
-  $("secEmpty").style.display = sections.length ? "none" : "";
-}
-
-function resetSecForm() {
-  editSection = null; $("secForm").reset();
-  $("secPos").value = sections.length + 1;
-  $("secSave").textContent = "Přidat sekci"; $("secCancel").hidden = true;
-}
-$("secCancel").onclick = resetSecForm;
-
-$("secBody").onclick = async (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  const s = sections.find(x => x.id === Number(b.dataset.id));
-  if (b.dataset.act === "edit") {
-    editSection = s.id;
-    $("secName").value = s.name; $("secPos").value = s.position;
-    $("secStart").value = s.start_gate; $("secFinish").value = s.finish_gate;
-    $("secFrom").value = toLocalInput(s.starts_at); $("secTo").value = toLocalInput(s.ends_at);
-    $("secSave").textContent = "Uložit změny"; $("secCancel").hidden = false;
-  } else if (confirm(`Smazat sekci „${s.name}“? Průjezdy zůstanou.`)) {
-    await call(() => api(`/api/admin/sections/${s.id}`, {method: "DELETE"}), "Sekce smazána");
-    loadSections();
+  if (r) {
+    if (!editRace) expanded.add(r.id);   // nový závod rozbalit – rovnou přidat sekce
+    resetRaceForm(); load();
   }
-};
-
-$("secForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const body = {
-    name: $("secName").value.trim(), position: Number($("secPos").value) || 0,
-    start_gate: $("secStart").value.trim().toUpperCase(), finish_gate: $("secFinish").value.trim().toUpperCase(),
-    starts_at: fromLocalInput($("secFrom").value), ends_at: fromLocalInput($("secTo").value),
-  };
-  const r = editSection
-    ? await call(() => api(`/api/admin/sections/${editSection}`, {method: "PUT", json: body}), "Sekce uložena")
-    : await call(() => api(`/api/admin/races/${raceId}/sections`, {method: "POST", json: body}), "Sekce přidána");
-  if (r) { await loadSections(); resetSecForm(); }
 };
 
 // ---------------------------------------------------------- průjezdy
@@ -403,7 +428,6 @@ $("importBtn").onclick = async () => {
 async function start() {
   $("loginBox").hidden = true; $("app").hidden = false;
   await load();
-  resetSecForm();
 }
 
 (async () => {
