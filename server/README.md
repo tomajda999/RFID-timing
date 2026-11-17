@@ -48,7 +48,8 @@ označený `≈`). Webové rozhraní v záhlaví ukazuje, jestli jsou brány syn
 
 - **Závod** – samostatná akce s vlastními průjezdy a závodníky. Právě jeden
   závod je **aktivní**: do něj se ukládají nové průjezdy z bran. Před závodem
-  ho přepni v administraci (Závody → Aktivovat).
+  ho přepni v administraci (Závody → Aktivovat). Sekce se spravují přímo
+  pod svým závodem (rozbalit závod → „+ přidat sekci“).
 - **Sekce** – měřený úsek závodu (etapa, rychlostní zkouška, rozjížďka):
   brána startu, brána cíle a volitelně časové okno „platí od – do“.
   Okno odliší sekce se stejnými branami (jedna dvojice bran přenášená mezi
@@ -67,8 +68,7 @@ vypnutá; instalační skript heslo vygeneruje). Přihlášení platí 12 h
 
 | záložka | co umí |
 |---|---|
-| Závody | přidat, upravit, **aktivovat**, vymazat všechny průjezdy závodu, smazat závod |
-| Sekce | přidat / upravit / smazat sekce vybraného závodu |
+| Závody | přidat, upravit, **aktivovat**, vymazat všechny průjezdy závodu, smazat závod; po rozbalení závodu jeho **sekce** – přidat / upravit / smazat přímo pod závodem |
 | Průjezdy | filtr (brána, ID, smazané), **smazat vybrané**, obnovit, přesunout do jiného závodu |
 | Závodníci | přidat / smazat, hromadný import `ID;Jméno;Kategorie` (i vložení z Excelu) |
 

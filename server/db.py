@@ -98,7 +98,11 @@ def now_ms() -> int:
 
 
 def connect(path: str) -> sqlite3.Connection:
-    conn = sqlite3.connect(path, timeout=10)
+    # check_same_thread=False: FastAPI otevře připojení (závislost get_db)
+    # v jiném vlákně threadpoolu, než ve kterém pak běží obsluha požadavku.
+    # Každý požadavek má vlastní připojení a používá ho postupně, sdílené
+    # mezi požadavky není – je to tedy bezpečné.
+    conn = sqlite3.connect(path, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
