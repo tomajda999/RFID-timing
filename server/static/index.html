@@ -3,36 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Časomíra</title>
+<title>Časomíra – výsledky</title>
 <link rel="stylesheet" href="/static/common.css">
 </head>
 <body>
 <header>
   <h1>Časomíra</h1>
   <select id="raceSel" aria-label="Závod"></select>
-  <nav>
-    <button data-tab="passages" class="active">Průjezdy</button>
-    <button data-tab="results">Výsledky</button>
-  </nav>
   <div id="gates"></div>
   <span id="syncState" class="sync"></span>
   <a href="/admin">Administrace</a>
 </header>
 
 <main>
-  <section id="passages" class="active">
-    <div class="toolbar">
-      <label>Brána <select id="gateFilter"><option value="">všechny</option></select></label>
-      <span class="muted" id="passCount"></span>
-    </div>
-    <div class="card"><table>
-      <thead><tr><th>#</th><th>Čas</th><th>Brána</th><th>ID</th><th>Jméno</th>
-        <th class="num">RSSI</th><th class="num">Čtení</th><th>Relace / seq</th></tr></thead>
-      <tbody id="passBody"></tbody>
-    </table><div class="empty" id="passEmpty">Zatím žádné průjezdy</div></div>
-  </section>
-
-  <section id="results">
+  <section id="results" class="active">
     <div class="pills" id="sectionPills"></div>
     <div class="card"><table>
       <thead id="resHead"></thead>
@@ -43,62 +27,19 @@
 
 <script src="/static/common.js"></script>
 <script>
-let tab = "passages";
 let raceId = null;          // zobrazený závod
 let activeRaceId = null;    // závod, do kterého se ukládají nové průjezdy
 let adminVersion = null;    // změna v administraci -> načíst vše znovu
-let lastId = 0, passages = [];
 let sectionView = "overall";
 
-// ---------- záložky
-document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  tab = b.dataset.tab;
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
-  document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === tab));
-  refresh();
-});
-
-$("raceSel").onchange = () => { raceId = Number($("raceSel").value); resetPassages(); refresh(); };
-
-// ---------- průjezdy (stahují se jen nové: after_id)
-function resetPassages() { lastId = 0; passages = []; renderPassages(); }
-
-async function loadPassages() {
-  const rows = await api(`/api/passages?race_id=${raceId}&after_id=${lastId}`);
-  if (!rows.length) return;
-  const first = lastId === 0;
-  lastId = rows[rows.length - 1].id;
-  passages.push(...rows.map(r => ({...r, isNew: !first})));
-  renderPassages();
-}
-
-function renderPassages() {
-  const g = $("gateFilter").value;
-  const rows = passages.filter(p => !g || p.gate === g).slice().reverse();
-  $("passBody").innerHTML = rows.map(p => `
-    <tr class="${p.isNew ? "new" : ""}">
-      <td class="num muted">${p.id}</td>
-      <td class="mono">${p.time_est != null ? clock(p.time_est) : '<span class="muted">' + (p.time_ms / 1000).toFixed(3) + ' s od startu brány</span>'}</td>
-      <td>${esc(p.gate)}</td><td class="mono">${esc(p.runner_id)}</td><td>${esc(p.name)}</td>
-      <td class="num">${p.rssi_max} dBm</td><td class="num">${p.reads}</td>
-      <td class="mono muted">${esc(p.session)} / ${p.seq}</td>
-    </tr>`).join("");
-  passages.forEach(p => p.isNew = false);
-  $("passEmpty").style.display = rows.length ? "none" : "";
-  $("passCount").textContent = rows.length + " průjezdů";
-  const gates = [...new Set(passages.map(p => p.gate))].sort();
-  $("gateFilter").innerHTML = '<option value="">všechny</option>' +
-    gates.map(x => `<option ${x === g ? "selected" : ""}>${esc(x)}</option>`).join("");
-}
-$("gateFilter").onchange = renderPassages;
+$("raceSel").onchange = () => { raceId = Number($("raceSel").value); refresh(); };
 
 // ---------- stav bran (aktivní závod)
 async function loadStatus() {
   const st = await api("/api/status");
   if (adminVersion !== null && st.admin_version !== adminVersion) {
     // v administraci se něco změnilo (mazání, přesun, nový závod) – načíst vše znovu
-    await fillRaceSelect($("raceSel"), raceId);
-    resetPassages();
+    raceId = (await fillRaceSelect($("raceSel"), raceId)).value;
   }
   adminVersion = st.admin_version;
   activeRaceId = st.active_race.id;
@@ -107,7 +48,7 @@ async function loadStatus() {
   $("gates").innerHTML = !showGates ? "" : st.gates.map(g => {
     const age = (st.server_time - g.last_received) / 1000;
     const when = age < 60 ? Math.round(age) + " s" : Math.round(age / 60) + " min";
-    return `<span class="gate ${age < 300 ? "ok" : "old"}" title="relace ${esc(g.session)}${g.sync ? ", synchronizace " + esc(g.sync) : ", bez synchronizace času"}">${esc(g.gate)} · ${g.passages} · před ${when}</span>`;
+    return `<span class="gate ${age < 300 ? "ok" : "old"}" title="relace ${esc(g.session)}${g.sync ? ", synchronizace " + esc(g.sync) : ", bez synchronizace času"}">${esc(g.gate)} · před ${when}</span>`;
   }).join("");
   const syncs = new Set(st.gates.map(g => g.sync || ""));
   const synced = syncs.size === 1 && !syncs.has("");
@@ -160,8 +101,7 @@ async function loadResults() {
 async function refresh() {
   try {
     await loadStatus();
-    if (tab === "passages") await loadPassages();
-    if (tab === "results") await loadResults();
+    await loadResults();
   } catch (err) { console.error(err); }
 }
 

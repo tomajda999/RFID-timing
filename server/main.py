@@ -8,7 +8,8 @@ Konfigurace proměnnými prostředí:
     CASOMIRA_API_KEY         když je nastavený, brány ho musí posílat v hlavičce X-Api-Key
     CASOMIRA_ADMIN_PASSWORD  heslo administrace (bez něj je administrace vypnutá)
 
-Veřejná část (bez přihlášení): příjem dat z bran, průjezdy, výsledky, stav.
+Veřejná část (bez přihlášení): příjem dat z bran, výsledky, stav bran.
+Průjezdy vidí jen přihlášený administrátor.
 Administrace (/admin, API /api/admin/…): viz admin.py.
 """
 
@@ -114,7 +115,7 @@ def create_app(db_path: Optional[str] = None, api_key: Optional[str] = None,
                 inserted += cur.rowcount
         return {"inserted": inserted, "duplicates": len(items) - inserted}
 
-    # ---------------------------------------------------------- veřejné čtení
+    # ---------------------------------------------------------- veřejné čtení (výsledky)
 
     @app.get("/api/races")
     def get_races(conn: DB):
@@ -142,14 +143,14 @@ def create_app(db_path: Optional[str] = None, api_key: Optional[str] = None,
         race = dict(conn.execute("SELECT * FROM races WHERE id = ?", (race_id,)).fetchone())
         return {"race": race, **compute_race_results(conn, race_id)}
 
-    @app.get("/api/passages")
+    @app.get("/api/passages", dependencies=[Depends(admin.require_admin)])
     def get_passages(conn: DB,
                      race_id: Optional[int] = None,
                      after_id: int = 0,
                      gate: Optional[str] = None,
                      limit: int = Query(default=500, ge=1, le=5000)):
-        """Platné průjezdy závodu (výchozí aktivní) s id > after_id –
-        webové rozhraní si tak stahuje jen nové."""
+        """Platné průjezdy závodu (výchozí aktivní) s id > after_id.
+        Jen pro přihlášeného administrátora – veřejně se průjezdy nezobrazují."""
         race_id = race_or_active(conn, race_id)
         sql = """SELECT p.*, COALESCE(r.name, '') AS name, COALESCE(r.category, '') AS category
                  FROM passages p

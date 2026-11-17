@@ -69,7 +69,7 @@ vypnutá; instalační skript heslo vygeneruje). Přihlášení platí 12 h
 | záložka | co umí |
 |---|---|
 | Závody | přidat, upravit, **aktivovat**, vymazat všechny průjezdy závodu, smazat závod; po rozbalení závodu jeho **sekce** – přidat / upravit / smazat přímo pod závodem |
-| Průjezdy | filtr (brána, ID, smazané), **smazat vybrané**, obnovit, přesunout do jiného závodu |
+| Průjezdy | živý seznam (obnovuje se sám), filtr (brána, ID, smazané), **smazat vybrané**, obnovit, přesunout do jiného závodu |
 | Závodníci | přidat / smazat, hromadný import `ID;Jméno;Kategorie` (i vložení z Excelu) |
 
 Smazání průjezdu je „měkké“ (`deleted_at`): průjezd zmizí z výsledků, ale
@@ -91,7 +91,7 @@ přejdou do „Závodu 1“).
 
 ## API
 
-Veřejné (bez přihlášení):
+Veřejné (bez přihlášení) – jen výsledky a stav bran, průjezdy veřejně vidět nejsou:
 
 | metoda | cesta | popis |
 |---|---|---|
@@ -99,7 +99,6 @@ Veřejné (bez přihlášení):
 | GET | `/api/races` | seznam závodů (počty průjezdů a sekcí, aktivní) |
 | GET | `/api/races/{id}/results` | výsledky závodu: po sekcích + celkem |
 | GET | `/api/races/{id}/sections`, `/api/races/{id}/runners` | sekce, závodníci |
-| GET | `/api/passages?race_id=&after_id=&gate=` | platné průjezdy (výchozí aktivní závod) |
 | GET | `/api/status` | aktivní závod, stav bran, `admin_version` |
 | GET | `/api/results`, `/api/runners` | celkové výsledky / závodníci aktivního závodu |
 
@@ -108,6 +107,7 @@ Administrace (cookie po `POST /api/admin/login`):
 | metoda | cesta | popis |
 |---|---|---|
 | POST | `/api/admin/login`, `/api/admin/logout` | přihlášení / odhlášení |
+| GET | `/api/passages?race_id=&after_id=&gate=` | platné průjezdy (výchozí aktivní závod) |
 | POST / PUT / DELETE | `/api/admin/races[/{id}]` | závody (DELETE s průjezdy jen `?force=true`) |
 | POST | `/api/admin/races/{id}/activate`, `/api/admin/races/{id}/clear` | aktivovat / vymazat průjezdy |
 | POST / PUT / DELETE | `/api/admin/races/{id}/sections`, `/api/admin/sections/{id}` | sekce |

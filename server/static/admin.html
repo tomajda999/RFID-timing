@@ -85,6 +85,7 @@
       <label>Brána <input id="pGate" class="gatein" placeholder="vše"></label>
       <label>ID <input id="pRunner" class="gatein" placeholder="vše"></label>
       <span class="muted" id="pCount"></span>
+      <span class="muted" style="font-size:13px">· obnovuje se automaticky</span>
     </div>
     <div class="toolbar">
       <button class="btn danger" id="pDelete" disabled>Smazat vybrané</button>
@@ -423,6 +424,13 @@ $("importBtn").onclick = async () => {
   if (!r.errors.length) $("importText").value = "";
   loadRunners();
 };
+
+// seznam průjezdů se během závodu obnovuje sám (když nic není vybrané a okno je vidět)
+setInterval(() => {
+  if (tab === "passages" && !$("app").hidden && !document.hidden && !selected().length) {
+    loadPassages().catch(e => { if (e.status === 401) showLogin(); });
+  }
+}, 3000);
 
 // ---------------------------------------------------------- start
 async function start() {
