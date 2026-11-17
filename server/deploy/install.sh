@@ -66,6 +66,15 @@ CASOMIRA_API_KEY=
 ENV
   chmod 600 /etc/casomira.env
 fi
+# heslo do administrace (/admin) – při první instalaci se vygeneruje náhodné
+NEW_ADMIN_PASSWORD=""
+if ! grep -q '^CASOMIRA_ADMIN_PASSWORD=' /etc/casomira.env; then
+  NEW_ADMIN_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(9))')
+  {
+    echo "# heslo do administrace (http://…:$PORT/admin)"
+    echo "CASOMIRA_ADMIN_PASSWORD=$NEW_ADMIN_PASSWORD"
+  } >> /etc/casomira.env
+fi
 systemctl daemon-reload
 systemctl enable casomira.service >/dev/null
 systemctl restart casomira.service
@@ -85,6 +94,12 @@ for _ in $(seq 1 20); do
       [[ $ip == *:* ]] && continue   # přeskočit IPv6
       echo "  http://$ip:$PORT"
     done
+    echo "Administrace: http://$(hostname -I | awk '{print $1}'):$PORT/admin"
+    if [[ -n $NEW_ADMIN_PASSWORD ]]; then
+      echo "  heslo: $NEW_ADMIN_PASSWORD   (uloženo v /etc/casomira.env, změna: sudo nano /etc/casomira.env)"
+    else
+      echo "  heslo: viz CASOMIRA_ADMIN_PASSWORD v /etc/casomira.env"
+    fi
     echo
     echo "Do brana_start/secrets.h a brana_cil/secrets.h zapiš:"
     echo "  #define SERVER_URL \"http://$(hostname -I | awk '{print $1}'):$PORT/api/passages\""

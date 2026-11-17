@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Časomíra – administrace</title>
+<link rel="stylesheet" href="/static/common.css">
+<style>
+  .login { max-width: 360px; margin: 80px auto; }
+  .login .card { padding: 20px; overflow: visible; }
+  .login form { flex-direction: column; margin: 0; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  label.field { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+  label.field input { color: var(--text); }
+  input[type=number] { width: 80px; }
+  .gatein { width: 110px; }
+</style>
+</head>
+<body>
+
+<div class="login" id="loginBox" hidden>
+  <div class="card">
+    <h1 style="margin-bottom:12px">Administrace časomíry</h1>
+    <div class="msg err" id="loginMsg"></div>
+    <form id="loginForm">
+      <input type="password" id="password" placeholder="Heslo" autocomplete="current-password" required autofocus>
+      <button class="btn">Přihlásit</button>
+    </form>
+    <p class="muted" style="font-size:13px"><a href="/">← zpět na výsledky</a></p>
+  </div>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>Administrace</h1>
+  <select id="raceSel" aria-label="Závod"></select>
+  <nav>
+    <button data-tab="races" class="active">Závody</button>
+    <button data-tab="sections">Sekce</button>
+    <button data-tab="passages">Průjezdy</button>
+    <button data-tab="runners">Závodníci</button>
+  </nav>
+  <a href="/" style="margin-left:auto">Výsledky</a>
+  <a href="#" id="logout">Odhlásit</a>
+</header>
+
+<main>
+  <div class="msg" id="msg"></div>
+
+  <!-- ===================== ZÁVODY -->
+  <section id="races" class="active">
+    <form id="raceForm">
+      <input id="raceName" placeholder="Název závodu" maxlength="100" required>
+      <input id="raceDate" type="date">
+      <input id="raceNote" placeholder="Poznámka" maxlength="500">
+      <button class="btn" id="raceSave">Přidat závod</button>
+      <button type="button" class="btn secondary" id="raceCancel" hidden>Zrušit úpravu</button>
+    </form>
+    <div class="card"><table>
+      <thead><tr><th>Závod</th><th>Datum</th><th class="num">Průjezdy</th><th class="num">Sekce</th><th></th><th></th></tr></thead>
+      <tbody id="raceBody"></tbody>
+    </table></div>
+    <p class="muted" style="font-size:13px">Nové průjezdy z bran se ukládají do <b>aktivního</b> závodu.
+      Před každým závodem ho přepni tlačítkem „Aktivovat“.</p>
+  </section>
+
+  <!-- ===================== SEKCE -->
+  <section id="sections">
+    <form id="secForm">
+      <label class="field">Název<input id="secName" maxlength="100" required placeholder="např. Etapa 1"></label>
+      <label class="field">Pořadí<input id="secPos" type="number" min="0" value="1"></label>
+      <label class="field">Brána startu<input id="secStart" class="gatein" value="START" required pattern="[A-Za-z0-9_\-]{1,16}"></label>
+      <label class="field">Brána cíle<input id="secFinish" class="gatein" value="FINISH" required pattern="[A-Za-z0-9_\-]{1,16}"></label>
+      <label class="field">Platí od (volitelné)<input id="secFrom" type="datetime-local" step="1"></label>
+      <label class="field">Platí do (volitelné)<input id="secTo" type="datetime-local" step="1"></label>
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <button class="btn" id="secSave">Přidat sekci</button>
+        <button type="button" class="btn secondary" id="secCancel" hidden>Zrušit úpravu</button>
+      </div>
+    </form>
+    <div class="card"><table>
+      <thead><tr><th class="num">#</th><th>Sekce</th><th>Start → cíl</th><th>Platí od</th><th>Platí do</th><th></th></tr></thead>
+      <tbody id="secBody"></tbody>
+    </table><div class="empty" id="secEmpty">Závod nemá sekce – měří se jeden úsek START → FINISH</div></div>
+    <p class="muted" style="font-size:13px">Průjezd patří do sekce, když prošel její branou startu / cíle
+      a jeho čas je v okně „platí od – do“. Okno odliší sekce se stejnými branami (jedna dvojice bran
+      přenášená mezi etapami). Jiné brány = v jejich sketchi jiné <code>cfg.gateId</code> (např. START2).
+      Se stejnou branou pro start i cíl se měří okruh (1. průjezd = start, 2. = cíl).
+      Celkový čas = součet všech sekcí.</p>
+  </section>
+
+  <!-- ===================== PRŮJEZDY -->
+  <section id="passages">
+    <div class="toolbar">
+      <label>Zobrazit <select id="pDeleted">
+        <option value="all">všechny</option><option value="none">platné</option><option value="only">smazané</option>
+      </select></label>
+      <label>Brána <input id="pGate" class="gatein" placeholder="vše"></label>
+      <label>ID <input id="pRunner" class="gatein" placeholder="vše"></label>
+      <span class="muted" id="pCount"></span>
+    </div>
+    <div class="toolbar">
+      <button class="btn danger" id="pDelete" disabled>Smazat vybrané</button>
+      <button class="btn secondary" id="pRestore" disabled>Obnovit vybrané</button>
+      <span>Přesunout vybrané do <select id="pMoveTo"></select></span>
+      <button class="btn secondary" id="pMove" disabled>Přesunout</button>
+    </div>
+    <div class="card"><table>
+      <thead><tr><th><input type="checkbox" id="pAll" aria-label="Vybrat vše"></th><th>#</th><th>Čas</th><th>Brána</th>
+        <th>ID</th><th>Jméno</th><th class="num">RSSI</th><th class="num">Čtení</th><th>Relace / seq</th><th>Smazáno</th></tr></thead>
+      <tbody id="pBody"></tbody>
+    </table><div class="empty" id="pEmpty">Žádné průjezdy</div></div>
+  </section>
+
+  <!-- ===================== ZÁVODNÍCI -->
+  <section id="runners">
+    <form id="runForm">
+      <input id="rId" placeholder="ID čipu (např. UNI004)" maxlength="32" required pattern="[A-Za-z0-9_\-]{1,32}">
+      <input id="rName" placeholder="Jméno" maxlength="100">
+      <input id="rCat" placeholder="Kategorie" maxlength="50">
+      <button class="btn">Uložit</button>
+    </form>
+    <details style="margin-bottom:12px">
+      <summary>Hromadný import</summary>
+      <p class="muted" style="font-size:13px">Jeden závodník na řádek: <code>ID;Jméno;Kategorie</code>
+        (oddělovač středník, čárka nebo tabulátor – lze vložit přímo z Excelu).</p>
+      <textarea id="importText" placeholder="UNI001;Jan Novák;M&#10;UNI002;Jana Malá;Ž"></textarea>
+      <p><button class="btn" id="importBtn">Importovat</button></p>
+    </details>
+    <div class="card"><table>
+      <thead><tr><th>ID</th><th>Jméno</th><th>Kategorie</th><th></th></tr></thead>
+      <tbody id="runBody"></tbody>
+    </table><div class="empty" id="runEmpty">Žádní přihlášení závodníci</div></div>
+  </section>
+</main>
+</div>
+
+<script src="/static/common.js"></script>
+<script>
+let tab = "races", raceId = null, races = [];
+let editRace = null, editSection = null;
+
+function show(text, ok = true) {
+  const m = $("msg");
+  m.textContent = text;
+  m.className = "msg show " + (ok ? "ok" : "err");
+  clearTimeout(show.t);
+  show.t = setTimeout(() => m.className = "msg", 5000);
+}
+
+async function call(fn, okText) {
+  try {
+    const r = await fn();
+    if (okText) show(typeof okText === "function" ? okText(r) : okText);
+    return r;
+  } catch (e) {
+    if (e.status === 401) return showLogin();
+    show(e.message, false);
+  }
+}
+
+// ---------------------------------------------------------- přihlášení
+function showLogin() { $("app").hidden = true; $("loginBox").hidden = false; $("password").focus(); }
+
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/admin/login", {method: "POST", json: {password: $("password").value}});
+    $("password").value = "";
+    start();
+  } catch (err) {
+    $("loginMsg").textContent = err.message;
+    $("loginMsg").className = "msg show err";
+  }
+};
+
+$("logout").onclick = async (e) => {
+  e.preventDefault();
+  await api("/api/admin/logout", {method: "POST"});
+  showLogin();
+};
+
+// ---------------------------------------------------------- záložky a výběr závodu
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("active", s.id === tab));
+  load();
+});
+$("raceSel").onchange = () => { raceId = Number($("raceSel").value); load(); };
+
+async function loadRaces() {
+  const r = await fillRaceSelect($("raceSel"), raceId);
+  races = r.races; raceId = r.value;
+  $("pMoveTo").innerHTML = races.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("");
+}
+
+async function load() {
+  await call(async () => {
+    await loadRaces();
+    if (tab === "races") renderRaces();
+    if (tab === "sections") await loadSections();
+    if (tab === "passages") await loadPassages();
+    if (tab === "runners") await loadRunners();
+  });
+}
+
+// ---------------------------------------------------------- závody
+function renderRaces() {
+  $("raceBody").innerHTML = races.map(r => `<tr>
+    <td><b>${esc(r.name)}</b>${r.note ? '<br><span class="muted">' + esc(r.note) + "</span>" : ""}</td>
+    <td>${esc(r.date)}</td><td class="num">${r.passages}</td><td class="num">${r.sections}</td>
+    <td>${r.active ? '<span class="badge">aktivní</span>' : `<button class="btn small" data-act="activate" data-id="${r.id}">Aktivovat</button>`}</td>
+    <td class="row-actions">
+      <button class="btn small secondary" data-act="edit" data-id="${r.id}">Upravit</button>
+      <button class="btn small secondary" data-act="clear" data-id="${r.id}">Vymazat průjezdy</button>
+      <button class="btn small danger" data-act="delete" data-id="${r.id}">Smazat</button>
+    </td></tr>`).join("");
+}
+
+$("raceBody").onclick = async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = Number(b.dataset.id), r = races.find(x => x.id === id);
+  if (b.dataset.act === "activate") {
+    await call(() => api(`/api/admin/races/${id}/activate`, {method: "POST"}), `Aktivní závod: ${r.name}`);
+  } else if (b.dataset.act === "edit") {
+    editRace = id;
+    $("raceName").value = r.name; $("raceDate").value = r.date; $("raceNote").value = r.note;
+    $("raceSave").textContent = "Uložit změny"; $("raceCancel").hidden = false;
+    return;
+  } else if (b.dataset.act === "clear") {
+    if (!confirm(`Smazat všech ${r.passages} průjezdů závodu „${r.name}“?\n(Půjdou obnovit v záložce Průjezdy.)`)) return;
+    await call(() => api(`/api/admin/races/${id}/clear`, {method: "POST"}), x => `Smazáno ${x.deleted} průjezdů`);
+  } else if (b.dataset.act === "delete") {
+    if (!confirm(`Smazat závod „${r.name}“ včetně sekcí a závodníků?`)) return;
+    try {
+      await api(`/api/admin/races/${id}`, {method: "DELETE"});
+      show("Závod smazán");
+    } catch (err) {
+      if (err.status !== 409) return show(err.message, false);
+      if (!confirm(`${err.message}.\n\nOpravdu smazat závod i se všemi průjezdy NATRVALO?`)) return;
+      await call(() => api(`/api/admin/races/${id}?force=true`, {method: "DELETE"}), "Závod i průjezdy smazány");
+    }
+    if (raceId === id) raceId = null;
+  }
+  load();
+};
+
+function resetRaceForm() {
+  editRace = null; $("raceForm").reset();
+  $("raceSave").textContent = "Přidat závod"; $("raceCancel").hidden = true;
+}
+$("raceCancel").onclick = resetRaceForm;
+$("raceForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {name: $("raceName").value.trim(), date: $("raceDate").value, note: $("raceNote").value.trim()};
+  const r = editRace
+    ? await call(() => api(`/api/admin/races/${editRace}`, {method: "PUT", json: body}), "Závod uložen")
+    : await call(() => api("/api/admin/races", {method: "POST", json: body}), "Závod přidán");
+  if (r) { resetRaceForm(); load(); }
+};
+
+// ---------------------------------------------------------- sekce
+const toLocalInput = (ms) => {
+  if (ms == null) return "";
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000);
+  return d.toISOString().slice(0, 19);
+};
+const fromLocalInput = (v) => v ? new Date(v).getTime() : null;
+const fmtDate = (ms) => ms == null ? '<span class="muted">–</span>'
+  : new Date(ms).toLocaleString("cs-CZ", {hour12: false});
+let sections = [];
+
+async function loadSections() {
+  sections = await api(`/api/races/${raceId}/sections`);
+  $("secBody").innerHTML = sections.map(s => `<tr>
+    <td class="num">${s.position}</td><td><b>${esc(s.name)}</b></td>
+    <td class="mono">${esc(s.start_gate)} → ${esc(s.finish_gate)}</td>
+    <td>${fmtDate(s.starts_at)}</td><td>${fmtDate(s.ends_at)}</td>
+    <td class="row-actions">
+      <button class="btn small secondary" data-act="edit" data-id="${s.id}">Upravit</button>
+      <button class="btn small danger" data-act="delete" data-id="${s.id}">Smazat</button>
+    </td></tr>`).join("");
+  $("secEmpty").style.display = sections.length ? "none" : "";
+}
+
+function resetSecForm() {
+  editSection = null; $("secForm").reset();
+  $("secPos").value = sections.length + 1;
+  $("secSave").textContent = "Přidat sekci"; $("secCancel").hidden = true;
+}
+$("secCancel").onclick = resetSecForm;
+
+$("secBody").onclick = async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const s = sections.find(x => x.id === Number(b.dataset.id));
+  if (b.dataset.act === "edit") {
+    editSection = s.id;
+    $("secName").value = s.name; $("secPos").value = s.position;
+    $("secStart").value = s.start_gate; $("secFinish").value = s.finish_gate;
+    $("secFrom").value = toLocalInput(s.starts_at); $("secTo").value = toLocalInput(s.ends_at);
+    $("secSave").textContent = "Uložit změny"; $("secCancel").hidden = false;
+  } else if (confirm(`Smazat sekci „${s.name}“? Průjezdy zůstanou.`)) {
+    await call(() => api(`/api/admin/sections/${s.id}`, {method: "DELETE"}), "Sekce smazána");
+    loadSections();
+  }
+};
+
+$("secForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = {
+    name: $("secName").value.trim(), position: Number($("secPos").value) || 0,
+    start_gate: $("secStart").value.trim().toUpperCase(), finish_gate: $("secFinish").value.trim().toUpperCase(),
+    starts_at: fromLocalInput($("secFrom").value), ends_at: fromLocalInput($("secTo").value),
+  };
+  const r = editSection
+    ? await call(() => api(`/api/admin/sections/${editSection}`, {method: "PUT", json: body}), "Sekce uložena")
+    : await call(() => api(`/api/admin/races/${raceId}/sections`, {method: "POST", json: body}), "Sekce přidána");
+  if (r) { await loadSections(); resetSecForm(); }
+};
+
+// ---------------------------------------------------------- průjezdy
+let pRows = [];
+async function loadPassages() {
+  const q = new URLSearchParams({race_id: raceId, deleted: $("pDeleted").value});
+  if ($("pGate").value.trim()) q.set("gate", $("pGate").value.trim());
+  if ($("pRunner").value.trim()) q.set("runner_id", $("pRunner").value.trim());
+  pRows = await api("/api/admin/passages?" + q);
+  $("pBody").innerHTML = pRows.map(p => `<tr class="${p.deleted_at ? "deleted" : ""}">
+    <td class="keep"><input type="checkbox" class="psel" value="${p.id}"></td>
+    <td class="num muted">${p.id}</td>
+    <td class="mono">${p.time_est != null ? clock(p.time_est) : (p.time_ms / 1000).toFixed(3) + " s"}</td>
+    <td>${esc(p.gate)}</td><td class="mono">${esc(p.runner_id)}</td><td>${esc(p.name)}</td>
+    <td class="num">${p.rssi_max}</td><td class="num">${p.reads}</td>
+    <td class="mono muted">${esc(p.session)} / ${p.seq}</td>
+    <td class="keep muted">${p.deleted_at ? new Date(p.deleted_at).toLocaleString("cs-CZ") : ""}</td></tr>`).join("");
+  $("pEmpty").style.display = pRows.length ? "none" : "";
+  $("pCount").textContent = pRows.length + " průjezdů";
+  $("pAll").checked = false;
+  updateSel();
+}
+const selected = () => [...document.querySelectorAll(".psel:checked")].map(c => Number(c.value));
+function updateSel() {
+  const n = selected().length;
+  ["pDelete", "pRestore", "pMove"].forEach(id => $(id).disabled = !n);
+  $("pDelete").textContent = n ? `Smazat vybrané (${n})` : "Smazat vybrané";
+}
+$("pBody").onchange = updateSel;
+$("pAll").onchange = () => { document.querySelectorAll(".psel").forEach(c => c.checked = $("pAll").checked); updateSel(); };
+["pDeleted", "pGate", "pRunner"].forEach(id => $(id).onchange = loadPassages);
+
+$("pDelete").onclick = async () => {
+  const ids = selected();
+  if (!confirm(`Smazat ${ids.length} průjezdů? Půjdou obnovit.`)) return;
+  await call(() => api("/api/admin/passages/delete", {method: "POST", json: {ids}}), r => `Smazáno ${r.deleted} průjezdů`);
+  loadPassages();
+};
+$("pRestore").onclick = async () => {
+  await call(() => api("/api/admin/passages/restore", {method: "POST", json: {ids: selected()}}),
+             r => `Obnoveno ${r.restored} průjezdů`);
+  loadPassages();
+};
+$("pMove").onclick = async () => {
+  const ids = selected(), to = Number($("pMoveTo").value);
+  const name = races.find(r => r.id === to).name;
+  if (!confirm(`Přesunout ${ids.length} průjezdů do závodu „${name}“?`)) return;
+  await call(() => api("/api/admin/passages/move", {method: "POST", json: {ids, race_id: to}}),
+             r => `Přesunuto ${r.moved} průjezdů`);
+  loadPassages();
+};
+
+// ---------------------------------------------------------- závodníci
+async function loadRunners() {
+  const rs = await api(`/api/races/${raceId}/runners`);
+  $("runBody").innerHTML = rs.map(r => `<tr><td class="mono">${esc(r.runner_id)}</td><td>${esc(r.name)}</td>
+    <td>${esc(r.category)}</td><td><button class="link" data-del="${esc(r.runner_id)}">Smazat</button></td></tr>`).join("");
+  $("runEmpty").style.display = rs.length ? "none" : "";
+}
+$("runForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $("rId").value.trim();
+  const r = await call(() => api(`/api/admin/races/${raceId}/runners/${encodeURIComponent(id)}`, {method: "PUT",
+    json: {name: $("rName").value.trim(), category: $("rCat").value.trim()}}), "Závodník uložen");
+  if (r) { e.target.reset(); $("rId").focus(); loadRunners(); }
+};
+$("runBody").onclick = async (e) => {
+  const id = e.target.dataset.del;
+  if (!id || !confirm("Smazat závodníka " + id + "?")) return;
+  await call(() => api(`/api/admin/races/${raceId}/runners/${encodeURIComponent(id)}`, {method: "DELETE"}));
+  loadRunners();
+};
+$("importBtn").onclick = async () => {
+  const r = await call(() => api(`/api/admin/races/${raceId}/runners/import`, {method: "POST",
+    json: {text: $("importText").value}}));
+  if (!r) return;
+  show(`Importováno ${r.imported} závodníků` + (r.errors.length ? ". Chyby: " + r.errors.join("; ") : ""),
+       !r.errors.length);
+  if (!r.errors.length) $("importText").value = "";
+  loadRunners();
+};
+
+// ---------------------------------------------------------- start
+async function start() {
+  $("loginBox").hidden = true; $("app").hidden = false;
+  await load();
+  resetSecForm();
+}
+
+(async () => {
+  try { await api("/api/admin/me"); start(); }
+  catch (e) { showLogin(); }
+})();
+</script>
+</body>
+</html>

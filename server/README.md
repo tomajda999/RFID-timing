@@ -44,25 +44,77 @@ ESP-NOW, posílají stejné `sync` a `time_ms` ve společné časové základně
 přesně, nezávisle na síti. Jinak se použije odhad `time_est` (ve výsledcích
 označený `≈`). Webové rozhraní v záhlaví ukazuje, jestli jsou brány synchronizované.
 
-**Výsledky.** Čas závodníka = první průchod bránou `FINISH` − poslední průchod
-bránou `START` před ním.
+## Závody a sekce
+
+- **Závod** – samostatná akce s vlastními průjezdy a závodníky. Právě jeden
+  závod je **aktivní**: do něj se ukládají nové průjezdy z bran. Před závodem
+  ho přepni v administraci (Závody → Aktivovat).
+- **Sekce** – měřený úsek závodu (etapa, rychlostní zkouška, rozjížďka):
+  brána startu, brána cíle a volitelně časové okno „platí od – do“.
+  Okno odliší sekce se stejnými branami (jedna dvojice bran přenášená mezi
+  etapami); různé dvojice bran mají v sketchi jiné `cfg.gateId` (např. `START2`).
+  Stejná brána pro start i cíl = okruh (1. průjezd start, 2. průjezd cíl).
+  Závod bez sekcí má jeden úsek `START → FINISH`.
+- **Výsledky** – v sekci: první průjezd cílem po startu − poslední průjezd
+  startem před ním. Celkem: součet všech sekcí (v pořadí jen ti, kdo dokončili
+  všechny sekce).
+
+## Administrace (`/admin`)
+
+Přístup chráněný heslem `CASOMIRA_ADMIN_PASSWORD` (bez něj je administrace
+vypnutá; instalační skript heslo vygeneruje). Přihlášení platí 12 h
+(cookie HttpOnly, SameSite=Strict, v databázi jen hash tokenu).
+
+| záložka | co umí |
+|---|---|
+| Závody | přidat, upravit, **aktivovat**, vymazat všechny průjezdy závodu, smazat závod |
+| Sekce | přidat / upravit / smazat sekce vybraného závodu |
+| Průjezdy | filtr (brána, ID, smazané), **smazat vybrané**, obnovit, přesunout do jiného závodu |
+| Závodníci | přidat / smazat, hromadný import `ID;Jméno;Kategorie` (i vložení z Excelu) |
+
+Smazání průjezdu je „měkké“ (`deleted_at`): průjezd zmizí z výsledků, ale
+dá se obnovit a brána ho nemůže omylem poslat znovu. Natrvalo se průjezdy
+mažou jen se smazáním celého závodu (s potvrzením).
 
 ## Databáze (SQLite)
 
 | tabulka | obsah |
 |---|---|
-| `passages` | průchody z bran: gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms, rssi_max, reads, sent_ms, received_at, time_est, sync; `UNIQUE(gate, session, seq)` |
-| `runners` | registrace: runner_id (ID čipu), name, category |
+| `races` | závody: name, date, note, active |
+| `sections` | sekce: race_id, name, position, start_gate, finish_gate, starts_at, ends_at |
+| `passages` | průjezdy z bran: gate, session, seq, runner_id, epc, time_ms, first_ms, last_ms, rssi_max, reads, sent_ms, received_at, time_est, sync, race_id, deleted_at; `UNIQUE(gate, session, seq)` |
+| `runners` | závodníci v závodě: (race_id, runner_id), name, category |
+| `admin_sessions`, `meta` | přihlášení administrátora, počítadlo změn pro obnovení webu |
+
+Databázi ze starší verze server při startu sám převede (průjezdy a závodníci
+přejdou do „Závodu 1“).
 
 ## API
 
+Veřejné (bez přihlášení):
+
 | metoda | cesta | popis |
 |---|---|---|
-| POST | `/api/passages` | příjem průchodu nebo pole průchodů (max 50) z brány |
-| GET | `/api/passages?after_id=&gate=` | seznam průchodů (jen novější než `after_id`) |
-| GET | `/api/results` | výsledková listina |
-| GET | `/api/status` | stav bran (počet průchodů, poslední spojení) |
-| GET / PUT / DELETE | `/api/runners[/{id}]` | registrace závodníků |
+| POST | `/api/passages` | příjem průjezdu nebo pole průjezdů (max 50) z brány → aktivní závod |
+| GET | `/api/races` | seznam závodů (počty průjezdů a sekcí, aktivní) |
+| GET | `/api/races/{id}/results` | výsledky závodu: po sekcích + celkem |
+| GET | `/api/races/{id}/sections`, `/api/races/{id}/runners` | sekce, závodníci |
+| GET | `/api/passages?race_id=&after_id=&gate=` | platné průjezdy (výchozí aktivní závod) |
+| GET | `/api/status` | aktivní závod, stav bran, `admin_version` |
+| GET | `/api/results`, `/api/runners` | celkové výsledky / závodníci aktivního závodu |
+
+Administrace (cookie po `POST /api/admin/login`):
+
+| metoda | cesta | popis |
+|---|---|---|
+| POST | `/api/admin/login`, `/api/admin/logout` | přihlášení / odhlášení |
+| POST / PUT / DELETE | `/api/admin/races[/{id}]` | závody (DELETE s průjezdy jen `?force=true`) |
+| POST | `/api/admin/races/{id}/activate`, `/api/admin/races/{id}/clear` | aktivovat / vymazat průjezdy |
+| POST / PUT / DELETE | `/api/admin/races/{id}/sections`, `/api/admin/sections/{id}` | sekce |
+| GET | `/api/admin/passages?race_id=&deleted=all\|none\|only&gate=&runner_id=` | průjezdy včetně smazaných |
+| POST | `/api/admin/passages/delete`, `/restore`, `/move` | `{"ids": [...]}` (move + `race_id`) |
+| PUT / DELETE | `/api/admin/races/{id}/runners/{runner_id}` | závodník |
+| POST | `/api/admin/races/{id}/runners/import` | `{"text": "ID;Jméno;Kategorie\n…"}` |
 | GET | `/docs` | automatická dokumentace API (Swagger) |
 
 ## Nasazení na Raspberry Pi / Ubuntu Server
@@ -84,6 +136,10 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 Webové rozhraní: `http://localhost:8000`. IP adresu počítače (např. z `ipconfig`
 / `ip a`) zapiš do `SERVER_URL` v `secrets.h` obou bran (`brana_start/`, `brana_cil/`):
 `http://192.168.1.10:8000/api/passages`. Firewall musí povolit port 8000.
+
+Administrace: spusť server s heslem, např.
+`CASOMIRA_ADMIN_PASSWORD=heslo uvicorn main:app --host 0.0.0.0 --port 8000`
+a otevři `http://localhost:8000/admin`.
 
 Volitelně API klíč: spusť server s proměnnou `CASOMIRA_API_KEY=tajne`
 a stejnou hodnotu dej do `SERVER_API_KEY` v `secrets.h`.
