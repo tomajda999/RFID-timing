@@ -1,4 +1,5 @@
 #include "GateApp.h"
+#include <stdarg.h>
 #include "Passage.h"
 #include "PassageLog.h"
 #include "WifiConn.h"
@@ -17,6 +18,36 @@ static const uint32_t SERVER_RETRY_MS = 5000;     // po chybě odeslání na ser
 static const uint8_t  SERVER_BATCH = 10;          // max. průchodů v jednom HTTP požadavku
 static const uint32_t NET_TASK_STACK = 8192;      // velikost zásobníku síťové úlohy v bajtech
 static const uint32_t NET_TASK_PERIOD_MS = 50;    // jak často síťová úloha kontroluje frontu
+static const uint32_t FLASH_MAX_DEFER_MS = 15000; // zápis do flash odložit nejvýš o tuto dobu
+
+// ------------------------------------------------------------------ rozdělení na jádra
+//
+// ESP32-S3 má 2 jádra. Měření (čtečka, časové značky, tracker) běží samo na
+// jádře 1 s vysokou prioritou, nic jiného ho tam nepřerušuje. Vše ostatní –
+// Wi-Fi a jeho ovladač, ESP-NOW, zápis do flash, odesílání na server,
+// výpisy do Serial – běží na jádře 0 (tam je i Wi-Fi ovladač ESP32).
+//
+//   jádro 1:  timingTask   (priorita 10)  UART -> R200 -> filtr -> tracker -> fronta průchodů
+//   jádro 0:  systemTask   (priorita 2)   Wi-Fi, sync, flash, příkazy, výpisy
+//             networkTask  (priorita 1)   HTTP na server
+//
+// Úlohy si předávají data jen přes fronty chráněné zámkem (PassageLog,
+// fronta výpisů) a pár 32bitových příznaků (zápis/čtení je atomické).
+//
+// Na jednojádrovém ESP32-C3 běží stejné úlohy na jediném jádře; úloha měření
+// má nejvyšší prioritu, takže ostatní úlohy předbíhá.
+#if CONFIG_FREERTOS_UNICORE
+static const BaseType_t CORE_TIMING = 0;
+static const BaseType_t CORE_SYSTEM = 0;
+#else
+static const BaseType_t CORE_TIMING = 1;   // jen měření
+static const BaseType_t CORE_SYSTEM = 0;   // Wi-Fi a vše ostatní
+#endif
+static const UBaseType_t PRIO_TIMING = 10;
+static const UBaseType_t PRIO_SYSTEM = 2;
+static const UBaseType_t PRIO_NET    = 1;
+static const uint32_t TIMING_STACK = 6144;
+static const uint32_t SYSTEM_STACK = 8192;
 
 static GateConfig cfg;   // kopie nastavení ze sketche
 
@@ -29,14 +60,45 @@ static ServerClient   server;
 
 static uint32_t sessionId = 0;    // náhodné ID relace – mění se při každém startu ESP32
 static uint32_t lastRestart = 0;  // kdy byl naposledy spuštěn multi poll
-static uint32_t foreignReads = 0; // počet čtení cizích štítků (mimo UNI000–UNI999)
+static volatile uint32_t foreignReads = 0; // počet čtení cizích štítků (mimo UNI000–UNI999)
 static uint32_t lastFlashFail = 0;
 static bool     flashFailed = false;
 static uint32_t lastServerFail = 0;   // používá jen síťová úloha
 static bool     serverFailed = false;  // používá jen síťová úloha
 static TaskHandle_t netTask = nullptr;
+static TaskHandle_t timingTaskH = nullptr;
+static TaskHandle_t systemTaskH = nullptr;
+
+// příznaky mezi jádry (32bitové / bool – čtení a zápis jsou atomické)
+static volatile uint8_t  activeTags = 0;       // štítky právě v poli (zapisuje úloha měření)
+static volatile bool     pauseRequest = false; // jádro 0 žádá pozastavení čtení (příkaz dump)
+static volatile bool     readerPaused = false; // úloha měření potvrdila pozastavení
+static bool     flashWaiting = false;          // čekají průchody na zápis do flash?
+static uint32_t flashWaitingSince = 0;         // od kdy (platí jen při flashWaiting)
+
+// ------------------------------------------------------------------ výpisy
+// Úloha měření nevypisuje do Serial sama – výpis přes USB může blokovat.
+// Zprávu jen vloží do fronty (bez čekání) a vypíše ji systémová úloha.
+struct LogMsg { char text[160]; };
+static QueueHandle_t logQueue = nullptr;
+static volatile uint32_t logDropped = 0;
+
+static void logf(const char *fmt, ...) {
+  LogMsg m;
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(m.text, sizeof(m.text), fmt, ap);
+  va_end(ap);
+  if (!logQueue || xQueueSend(logQueue, &m, 0) != pdTRUE) logDropped++;
+}
+
+static void drainLog() {
+  LogMsg m;
+  while (logQueue && xQueueReceive(logQueue, &m, 0) == pdTRUE) Serial.print(m.text);
+}
 
 // Volá knihovna R200 pro každé přečtení štítku – předá ho trackeru.
+// Běží v úloze měření (jádro 1).
 // Multi poll čte desítky krát za sekundu, vypisuje se jen začátek průchodu.
 static void onTag(const R200::Tag &tag) {
   // jen štítky závodníků (UNI000–UNI999); ostatní se zahodí hned tady,
@@ -53,17 +115,16 @@ static void onTag(const R200::Tag &tag) {
     formatTimeMs(tag.timestampMs, t, sizeof(t));
     R200::epcToAscii(tag, id, sizeof(id));
     if (r == PassageTracker::READ_NEW) {
-      Serial.printf("[%s] Štítek v poli: ID=\"%s\"  RSSI=%d dBm\n", t, id, tag.rssi);
+      logf("[%s] Štítek v poli: ID=\"%s\"  RSSI=%d dBm\n", t, id, tag.rssi);
     } else {
-      Serial.printf("[%s] Štítek znovu v poli: ID=\"%s\" – platit bude tento novější průchod\n",
-                    t, id);
+      logf("[%s] Štítek znovu v poli: ID=\"%s\" – platit bude tento novější průchod\n", t, id);
     }
   } else if (r == PassageTracker::READ_TABLE_FULL) {
-    Serial.println("VAROVÁNÍ: tabulka štítků je plná, čtení ztraceno");
+    logf("VAROVÁNÍ: tabulka štítků je plná, čtení ztraceno\n");
   }
 }
 
-// Volá tracker, když je průchod dokončen – uloží ho do fronty
+// Volá tracker, když je průchod dokončen – uloží ho do fronty (úloha měření)
 static void onPassage(const Passage &src) {
   // časy z místních hodin brány převést na společný čas bran (po synchronizaci)
   Passage p = src;
@@ -78,19 +139,34 @@ static void onPassage(const Passage &src) {
   char id[PASSAGE_EPC_MAX + 1], t[16];
   passageIdText(p, id, sizeof(id));
   formatTimeMs(p.timeMs, t, sizeof(t));
-  Serial.printf(">>> %s #%lu: ID=\"%s\"  čas=%s  RSSI max=%d dBm  (%u čtení)\n",
-                cfg.gateId, (unsigned long)seq, id, t, p.peakRssi, p.readCount);
+  logf(">>> %s #%lu: ID=\"%s\"  čas=%s  RSSI max=%d dBm  (%u čtení)\n",
+       cfg.gateId, (unsigned long)seq, id, t, p.peakRssi, p.readCount);
 }
 
-// Zapíše nové průchody z fronty do souboru v interní flash.
+// Zapíše nové průchody z fronty do souboru v interní flash (systémová úloha).
 // Záznam se potvrdí (ack) až po úspěšném zápisu. Když zápis selže
 // (např. plná flash), záznamy zůstanou ve frontě a zkusí se za FLASH_RETRY_MS.
+//
+// Zápis do flash na ESP32 na chvíli (až desítky ms při mazání bloku) vypne
+// cache a pozastaví OBĚ jádra – tedy i měření. Proto se zápis odkládá, dokud
+// je nějaký štítek v poli antény; průchody mezitím čekají v RAM. Nejpozději
+// po FLASH_MAX_DEFER_MS se zapíše i tak (souvislý proud závodníků).
 static void processFlashQueue() {
   if (flashFailed && millis() - lastFlashFail < FLASH_RETRY_MS) return;
+  if (passageLog.pending(PassageLog::FLASH) == 0) {
+    flashWaiting = false;
+    return;
+  }
+  if (!flashWaiting) {
+    flashWaiting = true;
+    flashWaitingSince = millis();
+  }
 
   Passage p;
   char line[200];
   while (passageLog.peek(PassageLog::FLASH, p)) {
+    if (activeTags && millis() - flashWaitingSince < FLASH_MAX_DEFER_MS) return;  // někdo je v poli
+
     bool ok = passageToCsv(p, cfg.gateId, sessionId, line, sizeof(line)) &&
               flash.append(line);
     if (!ok) {
@@ -105,6 +181,7 @@ static void processFlashQueue() {
     Serial.printf("  FLASH <- %s\n", line);
     passageLog.ack(PassageLog::FLASH, p.seq);
   }
+  flashWaiting = false;
 }
 
 // Odešle čekající průchody na server – až SERVER_BATCH najednou jako JSON
@@ -179,9 +256,9 @@ static void networkTask(void *) {
 
 static void startNetworkTask() {
   if (!server.enabled()) return;
-  // priorita 1 = stejná jako loop(); úlohy se střídají a síťová úloha
-  // většinu času stejně jen čeká na síť nebo spí ve vTaskDelay()
-  xTaskCreate(networkTask, "net", NET_TASK_STACK, nullptr, 1, &netTask);
+  // jádro 0 (s Wi-Fi), nízká priorita – většinu času čeká na síť nebo spí
+  xTaskCreatePinnedToCore(networkTask, "net", NET_TASK_STACK, nullptr, PRIO_NET, &netTask,
+                          CORE_SYSTEM);
 }
 
 // Čeká zadaný čas a mezitím zpracovává data od čtečky
@@ -196,7 +273,7 @@ static void restartMultiPoll() {
   waitAndProcess(50);
   reader.startMultiPoll(MULTI_POLL_COUNT);
   lastRestart = millis();
-  Serial.println("Multi poll spuštěn");
+  logf("Multi poll spuštěn\n");
 }
 
 // Nastaví region a vysílací výkon a zpětně je přečte pro kontrolu.
@@ -263,24 +340,29 @@ static void processSerialCommands() {
       Serial.printf("Server: čeká na odeslání %lu, ztraceno přetečením fronty %lu\n",
                     (unsigned long)passageLog.pending(PassageLog::SERVER),
                     (unsigned long)passageLog.dropped(PassageLog::SERVER));
+      // úlohy: jádro a kolik bajtů zásobníku nebylo nikdy použito
+      // (když se blíží nule, zvětšit příslušný *_STACK)
+      Serial.printf("Úlohy: měření jádro %d (volný zásobník %u B), systém jádro %d (%u B)",
+                    (int)CORE_TIMING, (unsigned)uxTaskGetStackHighWaterMark(timingTaskH),
+                    (int)CORE_SYSTEM, (unsigned)uxTaskGetStackHighWaterMark(systemTaskH));
       if (netTask) {
-        // kolik bajtů zásobníku síťové úlohy nebylo nikdy použito –
-        // když se blíží nule, zvětšit NET_TASK_STACK
-        Serial.printf("Síťová úloha: volný zásobník min. %u B z %lu B\n",
-                      (unsigned)uxTaskGetStackHighWaterMark(netTask),
-                      (unsigned long)NET_TASK_STACK);
+        Serial.printf(", síť jádro %d (%u B)", (int)CORE_SYSTEM,
+                      (unsigned)uxTaskGetStackHighWaterMark(netTask));
       }
+      Serial.printf("\nZtracené výpisy (plná fronta): %lu\n", (unsigned long)logDropped);
     } else if (strcmp(cmd, "sync") == 0) {
       if (cfg.syncRole == TimeSync::SLAVE) timeSync.start();
       else Serial.println("Sync: příkaz \"sync\" je jen pro podřízenou bránu");
     } else if (strcmp(cmd, "dump") == 0) {
-      // výpis velkého souboru trvá – čtení po dobu výpisu zastavíme,
-      // aby nepřetekl buffer UARTu čtečky
-      reader.stopMultiPoll();
+      // výpis velkého souboru trvá a čtení flash pozastavuje i jádro měření –
+      // úlohu měření požádáme o pozastavení čtení a počkáme na potvrzení
+      pauseRequest = true;
+      for (int i = 0; i < 100 && !readerPaused; i++) vTaskDelay(pdMS_TO_TICKS(10));
+      drainLog();
       Serial.printf("----- začátek %s -----\n", PASSAGES_FILE);
       flash.dump(Serial);
       Serial.println("----- konec -----");
-      restartMultiPoll();
+      pauseRequest = false;
     } else if (strcmp(cmd, "clear") == 0) {
       Serial.println(flash.clear() ? "Flash: průchody smazány" : "Flash: mazání selhalo");
     } else {
@@ -289,12 +371,59 @@ static void processSerialCommands() {
   }
 }
 
+// ------------------------------------------------------------------ úlohy
+
+// Úloha MĚŘENÍ (jádro 1, vysoká priorita): jen čtečka a tracker.
+// Každou 1 ms (tik FreeRTOS) vybere data z UARTu – časová značka čtení tak
+// vznikne nejpozději ~1 ms po příjmu rámce, bez ohledu na Wi-Fi a ostatní.
+static void timingTask(void *) {
+  for (;;) {
+    reader.loop();                       // UART -> parser -> onTag -> tracker
+    uint32_t now = millis();
+
+    if (pauseRequest != readerPaused) {  // požadavek ze systémové úlohy (dump)
+      if (pauseRequest) {
+        reader.stopMultiPoll();
+        readerPaused = true;
+      } else {
+        restartMultiPoll();
+        readerPaused = false;
+      }
+    }
+
+    // multi poll po MULTI_POLL_COUNT inventurách sám skončí – když čtečka
+    // delší dobu nic nepošle, spustíme ji znovu
+    if (!readerPaused && now - reader.lastFrameMillis() > READER_IDLE_MS &&
+        now - lastRestart > READER_IDLE_MS) {
+      restartMultiPoll();
+    }
+
+    tracker.update(now);
+    activeTags = tracker.activeCount();
+    vTaskDelay(1);
+  }
+}
+
+// SYSTÉMOVÁ úloha (jádro 0): Wi-Fi, synchronizace času, flash, příkazy, výpisy.
+static void systemTask(void *) {
+  for (;;) {
+    wifi.loop();
+    timeSync.loop();
+    processFlashQueue();   // odesílání na server běží v networkTask()
+    processSerialCommands();
+    drainLog();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+
 void gateSetup(const GateConfig &config) {
   cfg = config;
 
   Serial.begin(115200);
   delay(1000);
-  Serial.printf("Časomíra – brána %s (R200 + ESP32-C3)\n", cfg.gateId);
+  Serial.printf("Časomíra – brána %s (R200 + %s, %d %s)\n", cfg.gateId, CONFIG_IDF_TARGET,
+                portNUM_PROCESSORS, portNUM_PROCESSORS > 1 ? "jádra" : "jádro");
+  logQueue = xQueueCreate(32, sizeof(LogMsg));
 
   sessionId = esp_random();
   Serial.printf("Brána: %s  relace: %08lX\n", cfg.gateId, (unsigned long)sessionId);
@@ -329,22 +458,20 @@ void gateSetup(const GateConfig &config) {
 
   configureReader();
   restartMultiPoll();
+
+  // od teď běží vše v úlohách: měření na jádře 1, ostatní na jádře 0
+  xTaskCreatePinnedToCore(timingTask, "timing", TIMING_STACK, nullptr, PRIO_TIMING,
+                          &timingTaskH, CORE_TIMING);
+  xTaskCreatePinnedToCore(systemTask, "system", SYSTEM_STACK, nullptr, PRIO_SYSTEM,
+                          &systemTaskH, CORE_SYSTEM);
   startNetworkTask();
+  Serial.printf("Úlohy: měření na jádře %d (priorita %u), Wi-Fi/flash/server na jádře %d\n",
+                (int)CORE_TIMING, (unsigned)PRIO_TIMING, (int)CORE_SYSTEM);
 }
 
 void gateLoop() {
-  reader.loop();
-
-  // multi poll po MULTI_POLL_COUNT inventurách sám skončí – když čtečka
-  // delší dobu nic nepošle, spustíme ji znovu
-  if (millis() - reader.lastFrameMillis() > READER_IDLE_MS &&
-      millis() - lastRestart > READER_IDLE_MS) {
-    restartMultiPoll();
-  }
-
-  wifi.loop();
-  timeSync.loop();
-  tracker.update(millis());
-  processFlashQueue();   // odesílání na server běží v networkTask()
-  processSerialCommands();
+  // Vše běží ve vlastních úlohách (timingTask, systemTask, networkTask).
+  // loop() (úloha Arduina na jádře 1, priorita 1) jen spí – úlohu měření
+  // s vyšší prioritou nijak neomezuje.
+  vTaskDelay(pdMS_TO_TICKS(1000));
 }

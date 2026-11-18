@@ -43,6 +43,29 @@ základně. Server čas závodníka spočítá přímo z hodin bran
 Krystal ESP32 se může odchylovat o desítky ppm – za 2 hodiny závodu se hodiny
 bran mohou rozejít o desítky ms.
 
+### ESP32-S3: měření na samostatném jádře
+
+| jádro 1 (priorita 10) | jádro 0 |
+|---|---|
+| úloha **měření**: UART → R200 → filtr UNI → tracker → fronta průjezdů | Wi-Fi + ESP-NOW (ovladač ESP32), synchronizace času |
+| hlídání a restart čtení čtečky | zápis do flash, odesílání na server, příkazy, výpisy |
+
+- Úloha měření vybírá data z UARTu každou 1 ms – časová značka vznikne
+  nejpozději ~1 ms po příjmu rámce, bez ohledu na Wi-Fi, server a výpisy.
+- Úloha měření nic nevypisuje (výpis přes USB může blokovat) – zprávy posílá
+  frontou systémové úloze na jádře 0.
+- **Zápis do flash pozastaví obě jádra** (vypne cache). Proto se odkládá,
+  dokud je nějaký čip v poli antény (nejvýš 15 s); průjezdy mezitím čekají
+  v RAM. Wi-Fi neukládá nastavení do flash (`WiFi.persistent(false)`).
+- Na jednojádrovém ESP32-C3 běží stejné úlohy na jednom jádře; úloha měření
+  má nejvyšší prioritu.
+- Příkaz `info` ukáže jádra úloh a volné místo v jejich zásobnících.
+
+**Zapojení ESP32-S3:** R200 TX → GPIO18, R200 RX ← GPIO17, GND.
+GPIO19/20 jsou na S3 linky USB – nepoužívat. (ESP32-C3: GPIO20/21.)
+Arduino IDE: Board **ESP32S3 Dev Module** (nebo konkrétní deska),
+USB CDC On Boot → Enabled, Partition Scheme s datovým oddílem (SPIFFS/LittleFS).
+
 ### Arduino IDE
 
 1. **File → Preferences → Sketchbook location** nastav na složku repozitáře

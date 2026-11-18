@@ -29,9 +29,14 @@ struct GateConfig {
   const char *serverUrl    = "";          // prázdné = neodesílat
   const char *serverApiKey = "";
 
-  // --- čtečka R200
-  int8_t   rxPin = 20;                    // R200 TX -> RX ESP32
-  int8_t   txPin = 21;                    // R200 RX <- TX ESP32
+  // --- čtečka R200 (výchozí piny podle čipu)
+#if CONFIG_IDF_TARGET_ESP32S3
+  int8_t   rxPin = 18;                    // R200 TX -> RX ESP32 (GPIO18)
+  int8_t   txPin = 17;                    // R200 RX <- TX ESP32 (GPIO17)
+#else
+  int8_t   rxPin = 20;                    // ESP32-C3: R200 TX -> GPIO20
+  int8_t   txPin = 21;                    //           R200 RX <- GPIO21
+#endif
   uint32_t baud  = 115200;
   uint8_t  region = R200::REGION_EUROPE;  // EU pásmo 865–868 MHz
   uint16_t powerCentiDbm = 2600;          // vysílací výkon (2600 = 26 dBm)
