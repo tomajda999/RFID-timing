@@ -22,10 +22,11 @@ static const uint32_t FLASH_MAX_DEFER_MS = 15000; // zápis do flash odložit ne
 
 // ------------------------------------------------------------------ rozdělení na jádra
 //
-// ESP32-S3 má 2 jádra. Měření (čtečka, časové značky, tracker) běží samo na
-// jádře 1 s vysokou prioritou, nic jiného ho tam nepřerušuje. Vše ostatní –
-// Wi-Fi a jeho ovladač, ESP-NOW, zápis do flash, odesílání na server,
-// výpisy do Serial – běží na jádře 0 (tam je i Wi-Fi ovladač ESP32).
+// Kód je pro ESP32-S3 (LilyGO T-SIM7670G-S3), který má 2 jádra. Měření
+// (čtečka, časové značky, tracker) běží samo na jádře 1 s vysokou prioritou,
+// nic jiného ho tam nepřerušuje. Vše ostatní – Wi-Fi a jeho ovladač, ESP-NOW,
+// zápis do flash, odesílání na server, výpisy do Serial – běží na jádře 0
+// (tam je i Wi-Fi ovladač ESP32).
 //
 //   jádro 1:  timingTask   (priorita 10)  UART -> R200 -> filtr -> tracker -> fronta průchodů
 //   jádro 0:  systemTask   (priorita 2)   Wi-Fi, sync, flash, příkazy, výpisy
@@ -33,16 +34,11 @@ static const uint32_t FLASH_MAX_DEFER_MS = 15000; // zápis do flash odložit ne
 //
 // Úlohy si předávají data jen přes fronty chráněné zámkem (PassageLog,
 // fronta výpisů) a pár 32bitových příznaků (zápis/čtení je atomické).
-//
-// Na jednojádrovém ESP32-C3 běží stejné úlohy na jediném jádře; úloha měření
-// má nejvyšší prioritu, takže ostatní úlohy předbíhá.
-#if CONFIG_FREERTOS_UNICORE
-static const BaseType_t CORE_TIMING = 0;
-static const BaseType_t CORE_SYSTEM = 0;
-#else
+#if !CONFIG_IDF_TARGET_ESP32S3 || CONFIG_FREERTOS_UNICORE
+#error "Kód je pro ESP32-S3 (2 jádra) – v Arduino IDE zvol desku ESP32S3 Dev Module"
+#endif
 static const BaseType_t CORE_TIMING = 1;   // jen měření
 static const BaseType_t CORE_SYSTEM = 0;   // Wi-Fi a vše ostatní
-#endif
 static const UBaseType_t PRIO_TIMING = 10;
 static const UBaseType_t PRIO_SYSTEM = 2;
 static const UBaseType_t PRIO_NET    = 1;
@@ -51,7 +47,8 @@ static const uint32_t SYSTEM_STACK = 8192;
 
 static GateConfig cfg;   // kopie nastavení ze sketche
 
-static R200           reader(Serial1);
+// UART2: na LilyGO T-SIM7670G-S3 je Serial1 (UART1) vyhrazený pro modem SIM7670G
+static R200           reader(Serial2);
 static PassageTracker tracker;
 static PassageLog     passageLog;
 static WifiConn       wifi;
@@ -243,8 +240,7 @@ static void processServerQueue() {
 
 // Síťová úloha (FreeRTOS task) – odesílání na server běží mimo loop().
 // Čekání na odpověď serveru (až 1,5 s) tak neblokuje zpracování dat ze
-// čtečky a časové značky čtení se nezpožďují. ESP32-C3 má jedno jádro:
-// zatímco tato úloha čeká na síť, plánovač mezitím spouští loop().
+// čtečky a časové značky čtení se nezpožďují; běží na jádře 0 spolu s Wi-Fi.
 // S loop() sdílí jen frontu passageLog (chráněnou zámkem) a objekt wifi
 // (jen čtení stavu).
 static void networkTask(void *) {
@@ -421,8 +417,7 @@ void gateSetup(const GateConfig &config) {
 
   Serial.begin(115200);
   delay(1000);
-  Serial.printf("Časomíra – brána %s (R200 + %s, %d %s)\n", cfg.gateId, CONFIG_IDF_TARGET,
-                portNUM_PROCESSORS, portNUM_PROCESSORS > 1 ? "jádra" : "jádro");
+  Serial.printf("Časomíra – brána %s (R200 + LilyGO T-SIM7670G-S3)\n", cfg.gateId);
   logQueue = xQueueCreate(32, sizeof(LogMsg));
 
   sessionId = esp_random();

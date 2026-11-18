@@ -43,7 +43,7 @@ základně. Server čas závodníka spočítá přímo z hodin bran
 Krystal ESP32 se může odchylovat o desítky ppm – za 2 hodiny závodu se hodiny
 bran mohou rozejít o desítky ms.
 
-### ESP32-S3: měření na samostatném jádře
+### Měření na samostatném jádře (ESP32-S3)
 
 | jádro 1 (priorita 10) | jádro 0 |
 |---|---|
@@ -57,14 +57,29 @@ bran mohou rozejít o desítky ms.
 - **Zápis do flash pozastaví obě jádra** (vypne cache). Proto se odkládá,
   dokud je nějaký čip v poli antény (nejvýš 15 s); průjezdy mezitím čekají
   v RAM. Wi-Fi neukládá nastavení do flash (`WiFi.persistent(false)`).
-- Na jednojádrovém ESP32-C3 běží stejné úlohy na jednom jádře; úloha měření
-  má nejvyšší prioritu.
 - Příkaz `info` ukáže jádra úloh a volné místo v jejich zásobnících.
 
-**Zapojení ESP32-S3:** R200 TX → GPIO18, R200 RX ← GPIO17, GND.
-GPIO19/20 jsou na S3 linky USB – nepoužívat. (ESP32-C3: GPIO20/21.)
-Arduino IDE: Board **ESP32S3 Dev Module** (nebo konkrétní deska),
-USB CDC On Boot → Enabled, Partition Scheme s datovým oddílem (SPIFFS/LittleFS).
+### Deska LilyGO T-SIM7670G-ESP32S3 (H707) a zapojení R200
+
+| R200 | deska | poznámka |
+|---|---|---|
+| TX | **IO41** | RX ESP32, UART2 (`Serial2`) |
+| RX | **IO42** | TX ESP32, UART2 |
+| GND | GND | společná zem |
+| VCC | samostatný zdroj | ne z pinu 3V3 desky (proudové špičky čtečky) |
+
+UART1 (`Serial1`) je na desce vyhrazený pro modem SIM7670G. Obsazené piny
+(nepoužívat): IO9/10/11/17/18/3 modem, IO4/5 baterie a solár, IO12 LED,
+IO13/14/21/47 microSD, IO35–37 PSRAM, IO19/20 USB, IO0/3/45/46 start čipu.
+Volné: IO1/2/6/7/8/15/16/38/39/40/41/42/48. Napětí na RX pinu max. 3,3 V –
+má-li R200 5V logiku, dej na jeho TX dělič napětí.
+
+Arduino IDE (podle LilyGO): Board **ESP32S3 Dev Module**, USB CDC On Boot →
+Enabled, Flash Size → 16MB, Partition Scheme → **16M Flash (3MB APP/9.9MB FATFS)**
+(oddíl použije LittleFS, ~9,9 MB pro průjezdy), PSRAM → OPI PSRAM.
+
+Pozor: verze **T-SIM7670G-S3-Standard (H802)** má jiné zapojení (IO41/42
+jsou tam kamera a modem) – pro ni je potřeba zvolit jiné piny.
 
 ### Arduino IDE
 
@@ -73,7 +88,7 @@ USB CDC On Boot → Enabled, Partition Scheme s datovým oddílem (SPIFFS/Little
    (Případně zkopíruj `libraries/Casomira` do `Dokumenty/Arduino/libraries`.)
 2. Otevři `brana_start/brana_start.ino` nebo `brana_cil/brana_cil.ino`.
 3. V dané složce zkopíruj `secrets.example.h` jako `secrets.h` a vyplň.
-4. **Tools → USB CDC On Boot → Enabled**, **Partition Scheme** s datovým oddílem.
+4. Nastavení desky viz „Deska LilyGO T-SIM7670G-ESP32S3“ výše.
 
 ## Zpracování průchodů (`libraries/Casomira/src/`)
 
@@ -115,8 +130,9 @@ ve frontě a odešlou se po připojení.
 Průchody se zapisují do `/passages.csv` v interní flash ESP32 (LittleFS)
 a přežijí restart i výpadek napájení.
 
-- Arduino IDE: **Tools -> Partition Scheme** musí obsahovat datový oddíl,
-  např. „Default 4MB with spiffs“ (~1,5 MB = přes 15 000 průchodů).
+- Arduino IDE: **Tools -> Partition Scheme → 16M Flash (3MB APP/9.9MB FATFS)**;
+  oddíl `ffat` použije LittleFS (~9,9 MB = přes 100 000 průjezdů).
+  Funguje i schéma s oddílem `spiffs`.
 - Při prvním spuštění se oddíl sám naformátuje.
 - Příkazy v Serial Monitoru (konec řádku „Newline“):
   `info` – obsazení flash, `dump` – vypíše CSV, `clear` – smaže průchody.

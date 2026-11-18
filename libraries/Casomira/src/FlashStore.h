@@ -7,8 +7,9 @@
 // který přežije restart i výpadek napájení.
 //
 // LittleFS používá datový oddíl flash (v Arduino IDE: Tools -> Partition
-// Scheme, např. "Default 4MB with spiffs" = 1,5 MB pro data). Jeden
-// průchod zabere cca 80 B, do 1,5 MB se tedy vejde přes 15 000 průchodů.
+// Scheme "16M Flash (3MB APP/9.9MB FATFS)" = 9,9 MB pro data – oddíl "ffat"
+// se použije pro LittleFS). Jeden průchod zabere cca 85 B, vejde se tedy
+// přes 100 000 průchodů.
 //
 // Soubor se po každém zápisu zavře – data jsou tak hned bezpečně ve flash
 // a při výpadku napájení se ztratí nanejvýš právě zapisovaný řádek.

@@ -5,9 +5,14 @@ bool FlashStore::begin(const char *path, const char *csvHeader) {
   _path = path;
   _header = csvHeader;
 
-  // true = když se oddíl nepodaří připojit (první spuštění), naformátovat ho
-  if (!LittleFS.begin(true)) {
-    Serial.println("Flash: LittleFS se nepodařilo připojit – zkontroluj Partition Scheme");
+  // Datový oddíl: LilyGO doporučuje schéma "16M Flash (3MB APP/9.9MB FATFS)",
+  // kde se oddíl jmenuje "ffat"; jiná schémata ho mají jako "spiffs".
+  // Zkusí se oba – LittleFS ho při prvním spuštění sám naformátuje.
+  // (true = když se oddíl nepodaří připojit, naformátovat ho)
+  if (!LittleFS.begin(true, "/littlefs", 10, "ffat") &&
+      !LittleFS.begin(true, "/littlefs", 10, "spiffs")) {
+    Serial.println("Flash: LittleFS se nepodařilo připojit – zkontroluj Partition Scheme "
+                   "(\"16M Flash (3MB APP/9.9MB FATFS)\")");
     _ready = false;
     return false;
   }

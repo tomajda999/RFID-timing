@@ -1,6 +1,6 @@
 #include "R200.h"
 
-// Konstruktor – jen si zapamatuje, přes který hardwarový UART (Serial1)
+// Konstruktor – jen si zapamatuje, přes který hardwarový UART (Serial2)
 // se čtečkou komunikujeme. Samotný UART se zatím nespouští.
 R200::R200(HardwareSerial &serial) : _serial(serial) {}
 
