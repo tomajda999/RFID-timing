@@ -39,6 +39,14 @@ static const uint32_t FLASH_MAX_DEFER_MS = 15000; // zápis do flash odložit ne
 #endif
 static const BaseType_t CORE_TIMING = 1;   // jen měření
 static const BaseType_t CORE_SYSTEM = 0;   // Wi-Fi a vše ostatní
+
+// Arduino IDE: Tools -> Events Run On. Úloha "arduino_events" (události Wi-Fi,
+// priorita 19 – vyšší než měření) by na jádře 1 přerušovala měření při každém
+// připojení/odpojení Wi-Fi. Musí běžet na jádře 0.
+#if defined(ARDUINO_EVENT_RUNNING_CORE) && ARDUINO_EVENT_RUNNING_CORE == 1
+#warning "Tools -> Events Run On: nastav Core 0 (události Wi-Fi jinak přerušují měření na jádře 1)"
+#define EVENTS_ON_TIMING_CORE 1
+#endif
 static const UBaseType_t PRIO_TIMING = 10;
 static const UBaseType_t PRIO_SYSTEM = 2;
 static const UBaseType_t PRIO_NET    = 1;
@@ -462,6 +470,10 @@ void gateSetup(const GateConfig &config) {
   startNetworkTask();
   Serial.printf("Úlohy: měření na jádře %d (priorita %u), Wi-Fi/flash/server na jádře %d\n",
                 (int)CORE_TIMING, (unsigned)PRIO_TIMING, (int)CORE_SYSTEM);
+#ifdef EVENTS_ON_TIMING_CORE
+  Serial.println("VAROVÁNÍ: události Wi-Fi běží na jádře 1 s vyšší prioritou než měření – "
+                 "v Arduino IDE nastav Tools -> Events Run On -> Core 0");
+#endif
 }
 
 void gateLoop() {

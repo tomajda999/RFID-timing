@@ -76,7 +76,9 @@ má-li R200 5V logiku, dej na jeho TX dělič napětí.
 
 Arduino IDE (podle LilyGO): Board **ESP32S3 Dev Module**, USB CDC On Boot →
 Enabled, Flash Size → 16MB, Partition Scheme → **16M Flash (3MB APP/9.9MB FATFS)**
-(oddíl použije LittleFS, ~9,9 MB pro průjezdy), PSRAM → OPI PSRAM.
+(oddíl použije LittleFS, ~9,9 MB pro průjezdy), PSRAM → OPI PSRAM,
+**Events Run On → Core 0** (úloha událostí Wi-Fi má prioritu 19 – na jádře 1
+by přerušovala měření), Arduino Runs On → Core 1 (výchozí; `loop()` jen spí).
 
 Pozor: verze **T-SIM7670G-S3-Standard (H802)** má jiné zapojení (IO41/42
 jsou tam kamera a modem) – pro ni je potřeba zvolit jiné piny.

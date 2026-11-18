@@ -27,6 +27,8 @@
 //              Tools -> Flash Size -> 16MB (128Mb)
 //              Tools -> Partition Scheme -> 16M Flash (3MB APP/9.9MB FATFS)
 //              Tools -> PSRAM -> OPI PSRAM
+//              Tools -> Events Run On -> Core 0   (události Wi-Fi mimo jádro měření)
+//              Tools -> Arduino Runs On -> Core 1 (výchozí, může zůstat)
 //              Sketchbook location = složka repozitáře (kvůli knihovně libraries/Casomira)
 
 #include <Casomira.h>
