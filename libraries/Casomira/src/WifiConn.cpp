@@ -21,6 +21,8 @@ void WifiConn::begin(const char *ssid, const char *password, const char *hostnam
   _password = password;
 
   WiFi.setHostname(hostname);  // musí být před WiFi.mode()/begin()
+  WiFi.persistent(false);      // neukládat SSID/heslo do flash při každém WiFi.begin() –
+                               // zápis do flash by pozastavil i jádro s měřením
   WiFi.mode(WIFI_STA);         // jen klient, ESP32 nevytváří vlastní síť
   WiFi.setAutoReconnect(true);
 

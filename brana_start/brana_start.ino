@@ -1,5 +1,5 @@
 // Časomíra – STARTOVNÍ brána
-// UHF RFID čtečka R200 + ESP32-C3
+// UHF RFID čtečka R200 + LilyGO T-SIM7670G-S3 (ESP32-S3)
 //
 // Platí NEJNOVĚJŠÍ průchod: když závodník projde startem víckrát během
 // ochranného okna (např. se před startem vrátí), uloží se jen poslední
@@ -8,12 +8,24 @@
 // Synchronizace času: HLAVNÍ brána. Její hodiny jsou referenční, cílová
 // brána se s nimi po zapnutí jednou synchronizuje přes ESP-NOW.
 //
-// Zapojení:  R200 TX -> GPIO20 (RX ESP32)
-//            R200 RX <- GPIO21 (TX ESP32)
-//            GND společná
+// Zapojení (LilyGO T-SIM7670G-S3, konektor s piny IO41 / IO42):
+//   R200 TX  ->  IO41  (RX ESP32, UART2)
+//   R200 RX  <-  IO42  (TX ESP32, UART2)
+//   R200 GND  -  GND
+//   R200 VCC  -  samostatný zdroj (viz README), ne pin 3V3 desky
+// Nepoužívat: IO9/10/11/17/18/3 (modem SIM7670G), IO4/5 (baterie, solár),
+// IO12 (LED), IO13/14/21/47 (microSD), IO35/36/37 (PSRAM), IO19/20 (USB),
+// IO0/3/45/46 (start čipu). Volné jsou ještě IO1/2/6/7/8/15/16/38/39/40/48.
 //
-// Arduino IDE: Tools -> USB CDC On Boot -> Enabled
-//              Tools -> Partition Scheme -> s datovým oddílem (např. "Default 4MB with spiffs")
+// Měření běží samostatně na jádře 1, Wi-Fi, flash a server na jádře 0
+// (viz GateApp.cpp).
+//
+// Arduino IDE (nastavení podle LilyGO pro T-SIM7670G-ESP32S3, H707):
+//              Tools -> Board -> ESP32S3 Dev Module
+//              Tools -> USB CDC On Boot -> Enabled
+//              Tools -> Flash Size -> 16MB (128Mb)
+//              Tools -> Partition Scheme -> 16M Flash (3MB APP/9.9MB FATFS)
+//              Tools -> PSRAM -> OPI PSRAM
 //              Sketchbook location = složka repozitáře (kvůli knihovně libraries/Casomira)
 
 #include <Casomira.h>
@@ -41,8 +53,8 @@ void setup() {
   cfg.serverUrl    = SERVER_URL;
   cfg.serverApiKey = SERVER_API_KEY;
 
-  cfg.rxPin = 20;
-  cfg.txPin = 21;
+  cfg.rxPin = 41;                              // R200 TX -> IO41
+  cfg.txPin = 42;                              // R200 RX <- IO42
   cfg.powerCentiDbm = 2600;                    // 26 dBm
 
   gateSetup(cfg);

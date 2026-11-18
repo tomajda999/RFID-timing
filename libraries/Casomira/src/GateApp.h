@@ -29,9 +29,9 @@ struct GateConfig {
   const char *serverUrl    = "";          // prázdné = neodesílat
   const char *serverApiKey = "";
 
-  // --- čtečka R200
-  int8_t   rxPin = 20;                    // R200 TX -> RX ESP32
-  int8_t   txPin = 21;                    // R200 RX <- TX ESP32
+  // --- čtečka R200 (LilyGO T-SIM7670G-S3, UART2 – UART1 patří modemu)
+  int8_t   rxPin = 41;                    // R200 TX -> GPIO41 (RX ESP32)
+  int8_t   txPin = 42;                    // R200 RX <- GPIO42 (TX ESP32)
   uint32_t baud  = 115200;
   uint8_t  region = R200::REGION_EUROPE;  // EU pásmo 865–868 MHz
   uint16_t powerCentiDbm = 2600;          // vysílací výkon (2600 = 26 dBm)
