@@ -5,7 +5,7 @@
 #include "Passage.h"
 
 // Fronta dokončených průchodů v RAM (kruhový buffer) s nezávislými
-// "čtenáři" – jeden pro zápis do flash, druhý pro webový server.
+// "čtenáři" – zápis do flash, webový server a LCD displej.
 //
 //            push()                      peek()/ack()
 //   Tracker ───────> [ … | 41 | 42 | 43 ] ───────> flash     (kurzor u 43)
@@ -27,7 +27,7 @@
 // peek() proto vrací KOPII záznamu – s ní se pak dá pracovat bez zámku.
 class PassageLog {
 public:
-  enum Consumer : uint8_t { FLASH = 0, SERVER = 1, CONSUMER_COUNT = 2 };
+  enum Consumer : uint8_t { FLASH = 0, SERVER = 1, SCREEN = 2, CONSUMER_COUNT = 3 };
 
   static const uint16_t CAPACITY = 256;  // počet záznamů v RAM (~14 kB)
 
