@@ -35,6 +35,12 @@ struct GateConfig {
   uint32_t baud  = 115200;
   uint8_t  region = R200::REGION_EUROPE;  // EU pásmo 865–868 MHz
   uint16_t powerCentiDbm = 2600;          // vysílací výkon (2600 = 26 dBm)
+
+  // --- LCD 20x4 s I2C převodníkem PCF8574 (LilyGO: I2C na IO2 / IO1)
+  bool     lcdEnabled = true;
+  int8_t   lcdSda     = 2;                // SDA -> IO2
+  int8_t   lcdScl     = 1;                // SCL -> IO1
+  uint8_t  lcdAddress = 0;                // 0 = najít automaticky (obvykle 0x27 nebo 0x3F)
 };
 
 void gateSetup(const GateConfig &config);

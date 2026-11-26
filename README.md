@@ -76,7 +76,36 @@ má-li R200 5V logiku, dej na jeho TX dělič napětí.
 
 Arduino IDE (podle LilyGO): Board **ESP32S3 Dev Module**, USB CDC On Boot →
 Enabled, Flash Size → 16MB, Partition Scheme → **16M Flash (3MB APP/9.9MB FATFS)**
-(oddíl použije LittleFS, ~9,9 MB pro průjezdy), PSRAM → OPI PSRAM.
+(oddíl použije LittleFS, ~9,9 MB pro průjezdy), PSRAM → OPI PSRAM,
+**Events Run On → Core 0** (úloha událostí Wi-Fi má prioritu 19 – na jádře 1
+by přerušovala měření), Arduino Runs On → Core 1 (výchozí; `loop()` jen spí).
+
+### LCD displej 20x4 (I2C, volitelný)
+
+| LCD (převodník PCF8574) | deska |
+|---|---|
+| SDA | **IO2** |
+| SCL | **IO1** |
+| VCC | 5 V |
+| GND | GND |
+
+IO1/IO2 jsou na desce LilyGO výchozí I2C (`BOARD_SDA_PIN` / `BOARD_SCL_PIN`).
+Adresu displeje (obvykle 0x27 nebo 0x3F) brána najde sama; bez displeje
+funguje normálně. Ovladač je vlastní (`Lcd2004.h/.cpp`), žádná knihovna se
+neinstaluje. Displej se obsluhuje na jádře 0 – měření nezdržuje.
+
+```
+FINISH #128  WS P1     brána, počet průjezdů, W = Wi-Fi, S = čas synchronizován,
+>UNI004 00:12:34.56    P = čipů v poli; 3 poslední průjezdy (nejnovější nahoře,
+ UNI017 00:12:31.02    čas podle hodin brány – po synchronizaci společný čas)
+ UNI002 00:12:20.77
+```
+
+**Napájení a úrovně:** modul LCD 2004 potřebuje 5 V a jeho převodník má
+pull-up odpory SDA/SCL na 5 V – piny ESP32 snesou jen 3,3 V. Mezi displej
+a desku dej obousměrný převodník úrovní I2C (modul s BSS138), nebo z převodníku
+odpájej pull-up odpory a dej 4,7 kΩ na 3,3 V. Kontrast nastav trimrem na
+zadní straně displeje.
 
 Pozor: verze **T-SIM7670G-S3-Standard (H802)** má jiné zapojení (IO41/42
 jsou tam kamera a modem) – pro ni je potřeba zvolit jiné piny.
@@ -100,6 +129,7 @@ R200 ──UART──> R200 (ovladač) ──Tag──> PassageTracker ──Pas
 
 | Soubor | Účel |
 |---|---|
+| `Lcd2004.h/.cpp` | ovladač LCD 20x4 přes I2C (PCF8574 + HD44780) |
 | `TimeSync.h/.cpp` | jednorázová synchronizace času bran přes ESP-NOW (hlavní / podřízená brána) |
 | `GateApp.h/.cpp` | společný program brány (`gateSetup`, `gateLoop`), nastavení `GateConfig` |
 | `R200.h/.cpp` | komunikace se čtečkou, každé čtení = `Tag` s časovou značkou |
