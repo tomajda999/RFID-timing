@@ -1,10 +1,5 @@
 Repozitář k bakalářce
 
-![Architektura systému](docs/architektura.png)
-
-Schéma architektury: [`docs/architektura.svg`](docs/architektura.svg) (vektorové) a
-[`docs/architektura.png`](docs/architektura.png) (3200 × 2000 px).
-
 ## Struktura
 
 ```
