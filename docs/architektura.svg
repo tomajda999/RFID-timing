@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000"
+     font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+  <defs>
+    <marker id="aUhf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d4731a"/></marker>
+    <marker id="aUart" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/></marker>
+    <marker id="aI2c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+    <marker id="aNow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker>
+    <marker id="aNet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#24292f"/></marker>
+    <marker id="aUsb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7781"/></marker>
+    <marker id="aInt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker>
+    <style>
+      .title   { font-size: 24px; font-weight: bold; fill: #1d2330; }
+      .ctitle  { font-size: 15px; font-weight: bold; fill: #1d2330; }
+      .csub    { font-size: 12px; fill: #57606a; }
+      .btitle  { font-size: 14px; font-weight: bold; fill: #1d2330; }
+      .btext   { font-size: 12px; fill: #424a53; }
+      .lbl     { font-size: 12px; font-weight: bold; }
+      .lsub    { font-size: 11px; fill: #57606a; }
+      .mono    { font-family: "DejaVu Sans Mono", monospace; }
+      .gate    { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+      .chip    { fill: #eef2f7; stroke: #8c959f; stroke-width: 1; }
+      .core1   { fill: #fff4e5; stroke: #d4731a; stroke-width: 1.5; }
+      .core0   { fill: #e8f1fd; stroke: #1f6feb; stroke-width: 1.5; }
+      .block   { fill: #ffffff; stroke: #57606a; stroke-width: 1.5; }
+      .server  { fill: #f2fbf4; stroke: #1a7f37; stroke-width: 1.5; }
+      .net     { fill: #ffffff; stroke: #24292f; stroke-width: 1.5; }
+      .uhf     { stroke: #d4731a; stroke-width: 2.5; stroke-dasharray: 9 5; fill: none; }
+      .uart    { stroke: #1f6feb; stroke-width: 2.5; fill: none; }
+      .i2c     { stroke: #1a7f37; stroke-width: 2.5; fill: none; }
+      .espnow  { stroke: #8250df; stroke-width: 2.5; stroke-dasharray: 10 6; fill: none; }
+      .wifi    { stroke: #24292f; stroke-width: 3; fill: none; }
+      .http    { stroke: #24292f; stroke-width: 2; fill: none; }
+      .usb     { stroke: #6e7781; stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; fill: none; }
+      .int     { stroke: #8c959f; stroke-width: 1.8; fill: none; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1600" height="1000" fill="#ffffff"/>
+  <text x="30" y="44" class="title">Architektura systému časomíry (UHF RFID)</text>
+  <text x="30" y="66" class="csub">Bloky = komponenty, šipky = způsob komunikace / propojení (barvy a čáry viz legenda)</text>
+
+  <!-- =============================================================== STARTOVNÍ BRÁNA -->
+  <rect x="300" y="90" width="600" height="360" rx="12" class="gate"/>
+  <text x="315" y="116" class="ctitle">STARTOVNÍ BRÁNA</text>
+  <text x="315" y="134" class="csub">LilyGO T-SIM7670G-S3 · hlavní hodiny (MASTER) · platí nejnovější průjezd</text>
+
+  <rect x="315" y="152" width="140" height="85" rx="8" class="block"/>
+  <text x="385" y="176" text-anchor="middle" class="btitle">Čtečka R200</text>
+  <text x="385" y="195" text-anchor="middle" class="btext">+ UHF anténa</text>
+  <text x="385" y="212" text-anchor="middle" class="btext">multi poll 0x27</text>
+  <text x="385" y="228" text-anchor="middle" class="lsub">26 dBm · region EU</text>
+
+  <rect x="315" y="290" width="140" height="70" rx="8" class="block"/>
+  <text x="385" y="314" text-anchor="middle" class="btitle">Flash 16 MB</text>
+  <text x="385" y="332" text-anchor="middle" class="btext">LittleFS</text>
+  <text x="385" y="349" text-anchor="middle" class="btext mono">passages.csv</text>
+
+  <rect x="545" y="146" width="340" height="200" rx="10" class="chip"/>
+  <text x="557" y="164" class="lsub" font-weight="bold">ESP32-S3</text>
+  <rect x="557" y="170" width="316" height="66" rx="8" class="core1"/>
+  <text x="569" y="190" class="btitle">Jádro 1 – měření (priorita 10)</text>
+  <text x="569" y="208" class="btext">UART → parser → časová značka ≤ 1 ms</text>
+  <text x="569" y="225" class="btext">→ filtr UNI → tracker (max RSSI, okno)</text>
+  <rect x="557" y="264" width="316" height="72" rx="8" class="core0"/>
+  <text x="569" y="284" class="btitle">Jádro 0 – systém</text>
+  <text x="569" y="302" class="btext">Wi-Fi · ESP-NOW sync · zápis do flash</text>
+  <text x="569" y="319" class="btext">HTTP odesílání · LCD · příkazy Serial</text>
+  <path d="M715,236 L715,262" class="int" marker-end="url(#aInt)"/>
+  <text x="723" y="254" class="lsub">fronta průjezdů</text>
+
+  <rect x="557" y="370" width="170" height="64" rx="8" class="block"/>
+  <text x="642" y="394" text-anchor="middle" class="btitle">LCD 20×4</text>
+  <text x="642" y="412" text-anchor="middle" class="btext">poslední průjezdy</text>
+  <text x="642" y="428" text-anchor="middle" class="lsub">PCF8574 + HD44780</text>
+
+  <path d="M457,195 L555,203" class="uart" marker-start="url(#aUart)" marker-end="url(#aUart)"/>
+  <text x="463" y="232" class="lbl" fill="#1f6feb">UART2</text>
+  <text x="463" y="246" class="lsub">115 200 Bd</text>
+  <text x="463" y="259" class="lsub">IO41 / IO42</text>
+  <path d="M555,310 L457,322" class="int" marker-start="url(#aInt)" marker-end="url(#aInt)"/>
+  <text x="463" y="346" class="lsub">SPI flash</text>
+  <text x="463" y="359" class="lsub">(CSV řádky)</text>
+  <path d="M610,338 L610,368" class="i2c" marker-end="url(#aI2c)"/>
+  <text x="618" y="358" class="lbl" fill="#1a7f37">I2C</text>
+  <text x="646" y="358" class="lsub">IO2 / IO1</text>
+
+  <!-- =============================================================== CÍLOVÁ BRÁNA -->
+  <rect x="300" y="570" width="600" height="360" rx="12" class="gate"/>
+  <text x="315" y="596" class="ctitle">CÍLOVÁ BRÁNA</text>
+  <text x="315" y="614" class="csub">LilyGO T-SIM7670G-S3 · podřízené hodiny (SLAVE) · platí nejstarší průjezd</text>
+
+  <rect x="315" y="632" width="140" height="85" rx="8" class="block"/>
+  <text x="385" y="656" text-anchor="middle" class="btitle">Čtečka R200</text>
+  <text x="385" y="675" text-anchor="middle" class="btext">+ UHF anténa</text>
+  <text x="385" y="692" text-anchor="middle" class="btext">multi poll 0x27</text>
+  <text x="385" y="708" text-anchor="middle" class="lsub">26 dBm · region EU</text>
+
+  <rect x="315" y="770" width="140" height="70" rx="8" class="block"/>
+  <text x="385" y="794" text-anchor="middle" class="btitle">Flash 16 MB</text>
+  <text x="385" y="812" text-anchor="middle" class="btext">LittleFS</text>
+  <text x="385" y="829" text-anchor="middle" class="btext mono">passages.csv</text>
+
+  <rect x="545" y="626" width="340" height="200" rx="10" class="chip"/>
+  <text x="557" y="644" class="lsub" font-weight="bold">ESP32-S3</text>
+  <rect x="557" y="650" width="316" height="66" rx="8" class="core1"/>
+  <text x="569" y="670" class="btitle">Jádro 1 – měření (priorita 10)</text>
+  <text x="569" y="688" class="btext">UART → parser → časová značka ≤ 1 ms</text>
+  <text x="569" y="705" class="btext">→ filtr UNI → tracker (max RSSI, okno)</text>
+  <rect x="557" y="744" width="316" height="72" rx="8" class="core0"/>
+  <text x="569" y="764" class="btitle">Jádro 0 – systém</text>
+  <text x="569" y="782" class="btext">Wi-Fi · ESP-NOW sync · zápis do flash</text>
+  <text x="569" y="799" class="btext">HTTP odesílání · LCD · příkazy Serial</text>
+  <path d="M715,716 L715,742" class="int" marker-end="url(#aInt)"/>
+  <text x="723" y="734" class="lsub">fronta průjezdů</text>
+
+  <rect x="557" y="850" width="170" height="64" rx="8" class="block"/>
+  <text x="642" y="874" text-anchor="middle" class="btitle">LCD 20×4</text>
+  <text x="642" y="892" text-anchor="middle" class="btext">poslední průjezdy</text>
+  <text x="642" y="908" text-anchor="middle" class="lsub">PCF8574 + HD44780</text>
+
+  <path d="M457,675 L555,683" class="uart" marker-start="url(#aUart)" marker-end="url(#aUart)"/>
+  <text x="463" y="712" class="lbl" fill="#1f6feb">UART2</text>
+  <text x="463" y="726" class="lsub">115 200 Bd</text>
+  <text x="463" y="739" class="lsub">IO41 / IO42</text>
+  <path d="M555,790 L457,802" class="int" marker-start="url(#aInt)" marker-end="url(#aInt)"/>
+  <text x="463" y="826" class="lsub">SPI flash</text>
+  <text x="463" y="839" class="lsub">(CSV řádky)</text>
+  <path d="M610,818 L610,848" class="i2c" marker-end="url(#aI2c)"/>
+  <text x="618" y="838" class="lbl" fill="#1a7f37">I2C</text>
+  <text x="646" y="838" class="lsub">IO2 / IO1</text>
+
+  <!-- =============================================================== ZÁVODNÍK + UHF -->
+  <text x="40" y="338" class="lbl" fill="#d4731a">UHF RFID</text>
+  <text x="40" y="354" class="lsub">865–868 MHz, EPC Gen2</text>
+  <text x="40" y="368" class="lsub">čtení desítkykrát za sekundu</text>
+  <rect x="30" y="400" width="200" height="150" rx="10" class="block"/>
+  <text x="130" y="428" text-anchor="middle" class="btitle">Závodník</text>
+  <text x="130" y="448" text-anchor="middle" class="btext">pasivní UHF čip</text>
+  <text x="130" y="472" text-anchor="middle" class="btext">EPC (12 B):</text>
+  <text x="130" y="490" text-anchor="middle" class="btext mono">00…00 "UNI004"</text>
+  <text x="130" y="514" text-anchor="middle" class="btext">ID UNI000–UNI999</text>
+  <text x="130" y="532" text-anchor="middle" class="lsub">projde startem, pak cílem</text>
+  <path d="M230,430 C272,430 268,192 313,192" class="uhf" marker-end="url(#aUhf)"/>
+  <path d="M230,520 C272,520 268,672 313,672" class="uhf" marker-end="url(#aUhf)"/>
+
+  <!-- =============================================================== ESP-NOW mezi branami -->
+  <path d="M875,322 L893,322 L893,762 L875,762" class="espnow" marker-start="url(#aNow)" marker-end="url(#aNow)"/>
+  <text x="884" y="488" text-anchor="end" class="lbl" fill="#8250df">ESP-NOW</text>
+  <text x="884" y="503" text-anchor="end" class="lsub">jednorázová synchronizace času před závodem</text>
+  <text x="884" y="517" text-anchor="end" class="lsub">30 výměn t1–t4 (princip NTP), přesnost &lt; 1 ms</text>
+
+  <!-- =============================================================== PC / Serial Monitor -->
+  <rect x="960" y="100" width="230" height="92" rx="10" class="block"/>
+  <text x="1075" y="125" text-anchor="middle" class="btitle">PC – Arduino IDE</text>
+  <text x="1075" y="145" text-anchor="middle" class="btext">nahrání programu,</text>
+  <text x="1075" y="162" text-anchor="middle" class="btext">Serial Monitor:</text>
+  <text x="1075" y="180" text-anchor="middle" class="lsub mono">info · sync · dump · clear</text>
+  <path d="M958,150 C930,150 930,190 902,190" class="usb" marker-start="url(#aUsb)" marker-end="url(#aUsb)"/>
+  <text x="908" y="140" class="lbl" fill="#6e7781">USB</text>
+  <text x="960" y="210" class="lsub">(stejně ke kterékoli bráně)</text>
+
+  <!-- =============================================================== Wi-Fi síť -->
+  <rect x="960" y="430" width="170" height="120" rx="10" class="net"/>
+  <text x="1045" y="458" text-anchor="middle" class="btitle">Wi-Fi 2,4 GHz</text>
+  <text x="1045" y="480" text-anchor="middle" class="btext">hotspot</text>
+  <text x="1045" y="497" text-anchor="middle" class="btext">Raspberry Pi</text>
+  <text x="1045" y="514" text-anchor="middle" class="btext">(nebo router)</text>
+  <text x="1045" y="537" text-anchor="middle" class="lsub">brány, server, diváci</text>
+
+  <path d="M875,280 C935,280 930,470 958,470" class="wifi" marker-start="url(#aNet)" marker-end="url(#aNet)"/>
+  <path d="M875,800 C935,800 930,515 958,515" class="wifi" marker-start="url(#aNet)" marker-end="url(#aNet)"/>
+  <text x="903" y="262" class="lbl" fill="#24292f">Wi-Fi</text>
+  <text x="903" y="830" class="lbl" fill="#24292f">Wi-Fi</text>
+
+  <!-- =============================================================== SERVER -->
+  <rect x="1240" y="300" width="330" height="340" rx="12" class="server"/>
+  <text x="1256" y="326" class="ctitle">SERVER</text>
+  <text x="1256" y="344" class="csub">Raspberry Pi 3 / Ubuntu Server · systemd</text>
+
+  <rect x="1256" y="358" width="298" height="74" rx="8" class="block"/>
+  <text x="1405" y="380" text-anchor="middle" class="btitle">FastAPI (uvicorn :8000)</text>
+  <text x="1405" y="399" text-anchor="middle" class="btext">příjem průjezdů · veřejné výsledky</text>
+  <text x="1405" y="416" text-anchor="middle" class="btext">administrace (heslo, cookie)</text>
+
+  <rect x="1256" y="456" width="298" height="74" rx="8" class="block"/>
+  <text x="1405" y="478" text-anchor="middle" class="btitle">Výpočet výsledků</text>
+  <text x="1405" y="497" text-anchor="middle" class="btext">sekce + celkem (součet)</text>
+  <text x="1405" y="514" text-anchor="middle" class="btext">čas ze synchronizovaných hodin bran</text>
+
+  <rect x="1256" y="554" width="298" height="70" rx="8" class="block"/>
+  <text x="1405" y="576" text-anchor="middle" class="btitle">SQLite casomira.db</text>
+  <text x="1405" y="595" text-anchor="middle" class="btext">závody · sekce · průjezdy · závodníci</text>
+  <text x="1405" y="612" text-anchor="middle" class="lsub">měkké mazání průjezdů</text>
+
+  <path d="M1405,432 L1405,454" class="int" marker-start="url(#aInt)" marker-end="url(#aInt)"/>
+  <path d="M1405,530 L1405,552" class="int" marker-start="url(#aInt)" marker-end="url(#aInt)"/>
+
+  <path d="M1132,478 C1190,478 1186,392 1254,392" class="http" marker-end="url(#aNet)"/>
+  <path d="M1254,412 C1200,412 1196,500 1132,500" class="http" stroke-dasharray="5 4" marker-end="url(#aNet)"/>
+  <text x="1138" y="338" class="lbl" fill="#24292f">HTTP POST</text>
+  <text x="1138" y="353" class="lsub mono">/api/passages</text>
+  <text x="1138" y="367" class="lsub">JSON, dávky ≤ 10</text>
+  <text x="1138" y="570" class="lsub">odpověď 200 =</text>
+  <text x="1138" y="584" class="lsub">uloženo, brána</text>
+  <text x="1138" y="598" class="lsub">smaže z fronty</text>
+
+  <!-- =============================================================== PROHLÍŽEČE -->
+  <rect x="1240" y="700" width="330" height="80" rx="10" class="block"/>
+  <text x="1405" y="725" text-anchor="middle" class="btitle">Prohlížeč – veřejné výsledky</text>
+  <text x="1405" y="744" text-anchor="middle" class="btext">výsledky po sekcích a celkem, stav bran</text>
+  <text x="1405" y="765" text-anchor="middle" class="lsub mono">GET /api/races/{id}/results</text>
+
+  <rect x="1240" y="820" width="330" height="90" rx="10" class="block"/>
+  <text x="1405" y="845" text-anchor="middle" class="btitle">Prohlížeč – administrace</text>
+  <text x="1405" y="864" text-anchor="middle" class="btext">/admin · přihlášení heslem</text>
+  <text x="1405" y="882" text-anchor="middle" class="btext">závody, sekce, mazání průjezdů,</text>
+  <text x="1405" y="899" text-anchor="middle" class="btext">závodníci, živý seznam průjezdů</text>
+
+  <path d="M1405,642 L1405,698" class="http" marker-start="url(#aNet)" marker-end="url(#aNet)"/>
+  <text x="1413" y="668" class="lbl" fill="#24292f">HTTP</text>
+  <text x="1413" y="682" class="lsub">přes Wi-Fi / LAN</text>
+  <path d="M1572,590 L1588,590 L1588,865 L1572,865" class="http" marker-start="url(#aNet)" marker-end="url(#aNet)"/>
+  <text x="1580" y="805" text-anchor="end" class="lbl" fill="#24292f">HTTP + cookie</text>
+
+  <!-- =============================================================== LEGENDA -->
+  <rect x="30" y="640" width="240" height="290" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <text x="46" y="666" class="ctitle">Legenda</text>
+  <path d="M46,692 L96,692" class="uhf"/><text x="106" y="696" class="btext">UHF RFID (rádio)</text>
+  <path d="M46,724 L96,724" class="uart"/><text x="106" y="728" class="btext">UART (sériová linka)</text>
+  <path d="M46,756 L96,756" class="i2c"/><text x="106" y="760" class="btext">I2C</text>
+  <path d="M46,788 L96,788" class="espnow"/><text x="106" y="792" class="btext">ESP-NOW (rádio)</text>
+  <path d="M46,820 L96,820" class="wifi"/><text x="106" y="824" class="btext">Wi-Fi / HTTP</text>
+  <path d="M46,852 L96,852" class="usb"/><text x="106" y="856" class="btext">USB</text>
+  <path d="M46,884 L96,884" class="int"/><text x="106" y="888" class="btext">interní (v čipu / SW)</text>
+  <rect x="46" y="904" width="14" height="14" rx="3" class="core1"/><text x="66" y="916" class="lsub">jádro 1</text>
+  <rect x="126" y="904" width="14" height="14" rx="3" class="core0"/><text x="146" y="916" class="lsub">jádro 0</text>
+</svg>
